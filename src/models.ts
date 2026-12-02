@@ -83,6 +83,14 @@ export interface ServerFeatures {
    * is always `false`. A later server release removes it.
    */
   llm_selector_require_plan?: boolean;
+  /**
+   * The user-fact mark is a plan feature (`USER_FACT_MARK_REQUIRE_PLAN`;
+   * memory-cloud v0.190.0+, #3076; off by default): only workspaces whose
+   * plan has it are judged, and nothing is refused. A context's
+   * {@link SearchConfig.user_fact_mark_state} says whether it runs there.
+   * @default false
+   */
+  user_fact_mark_require_plan?: boolean;
   [key: string]: boolean | undefined;
 }
 
@@ -205,8 +213,8 @@ export interface UsageInfo {
  * no longer runs, they keep fixed values, and a later server release
  * removes them; a reply without them reads too. From memory-cloud
  * v0.178.0 (#2980) both replies also carry `fusion` and `fusion_effective`,
- * and from v0.184.0 (#3014) `user_facts_lane` (each absent from an older
- * server).
+ * from v0.184.0 (#3014) `user_facts_lane` and from v0.190.0 (#3076)
+ * `user_fact_mark_state` (each absent from an older server).
  */
 export interface SearchConfig {
   /** @default 0.6 */
@@ -338,6 +346,22 @@ export interface SearchConfig {
    * `search_config`.
    */
   user_facts_lane?: boolean | null;
+  /**
+   * Whether the deployment runs the user-fact mark for this context's
+   * workspace (memory-cloud v0.190.0+, #3076), so whether
+   * {@link RecallResponse.user_facts} can hold rows other than `fact`:
+   * `"off"` (the deployment does not run the mark), `"on"` (memories of
+   * this context are judged while `user_facts_lane` is on, subject to the
+   * deployment's daily cap) or `"plan"` (the mark is a plan feature and the
+   * workspace's plan lacks it: the lane returns `fact` memories only and no
+   * memory text goes to the judge model). Typed `string`, so a newer value
+   * passes. Computed by the server, never sent: it does not depend on
+   * `user_facts_lane`. Left out of `updateSearchConfig`'s `config` and
+   * `getContextInfo`'s `search_config` when the server could not determine
+   * it (the REST search config sends `null` then), and absent from an
+   * older server.
+   */
+  user_fact_mark_state?: string | null;
 }
 
 /** Context metadata returned by `get_context_info`. */

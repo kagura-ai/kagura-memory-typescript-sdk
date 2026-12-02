@@ -6,6 +6,20 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `SearchConfig.user_fact_mark_state` (memory-cloud v0.190.0 or later,
+  memory-cloud#3076, #163): whether the deployment runs the user-fact mark
+  for the context's workspace, `"off"`, `"on"` or `"plan"` (the mark is a
+  plan feature the workspace's plan lacks: the user facts lane returns
+  `fact` memories only). Typed `string`, so a newer value passes; computed
+  by the server and never sent. Read from `updateSearchConfig`'s `config`
+  and `getContextInfo`'s `search_config`; left out of the model dump when
+  the server does not send it (an older server, or one that could not
+  determine it), so an older server's reply dumps as before.
+  `ServerFeatures.user_fact_mark_require_plan` (`/api/v1/system/info`,
+  `false` when absent): the mark is a plan feature on the deployment.
+
 ### Changed
 
 - The user facts lane text for memory-cloud 0.189.0 (memory-cloud#3068,

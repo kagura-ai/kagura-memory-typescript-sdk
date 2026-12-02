@@ -736,6 +736,7 @@ const SERVER_FEATURES: Model = {
     optional("reranking", "bool", false),
     optional("content_chunks_require_plan", "bool", false),
     optional("llm_selector_require_plan", "bool", false),
+    optional("user_fact_mark_require_plan", "bool", false),
   ],
 };
 
@@ -981,6 +982,10 @@ export const SEARCH_CONFIG: Model = {
     whenSent("fusion_effective", nullable("str")),
     // memory-cloud v0.184.0 (#3014); left out when absent, as the fusion pair.
     whenSent("user_facts_lane", nullable("bool")),
+    // memory-cloud v0.190.0 (#3076): computed by the server, a plain string
+    // so a newer value passes; the MCP replies leave it out when it could
+    // not be determined, and so does the read.
+    whenSent("user_fact_mark_state", nullable("str")),
   ],
 };
 
