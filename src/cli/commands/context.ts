@@ -22,6 +22,7 @@ import {
   LIST_CONTEXTS_DETAILS_MAX_LIMIT,
   LIST_CONTEXTS_MAX_LIMIT,
   normalizeNameContains,
+  type KaguraClientOptions,
 } from "../../client.js";
 import { pyStrip, uuidOrNone } from "../../pyCompat.js";
 import { pyRepr } from "../../python.js";
@@ -340,18 +341,19 @@ const searchConfig: Command = {
   args: "CONTEXT_ID",
   description:
     "  Weights must sum to 1.0. The weights and reranker settings need context\n" +
-    "  editor access; --content-chunks and --llm-selector need the context owner or\n" +
-    "  a workspace owner/admin, and where the deployment gates them by plan, the\n" +
-    "  plan's feature and a free slot. While the deployment marks memories about\n" +
-    "  the user (server v0.189.0+), --user-facts-lane and --no-user-facts-lane\n" +
-    "  need the context owner or a workspace owner/admin too; sending the stored\n" +
-    "  value is a no-op.\n\n" +
+    "  editor access; --content-chunks needs the context owner or a workspace\n" +
+    "  owner/admin, and where the deployment gates it by plan, the plan's feature\n" +
+    "  and a free slot. --llm-selector and --no-llm-selector are deprecated: no\n" +
+    "  effect from server v0.191.0, which no longer runs the recall LLM selector;\n" +
+    "  given, they are still sent, with a note on stderr. While the deployment\n" +
+    "  marks memories about the user (server v0.189.0+), --user-facts-lane and\n" +
+    "  --no-user-facts-lane need the context owner or a workspace owner/admin;\n" +
+    "  sending the stored value is a no-op.\n\n" +
     examples(
       "context search-config CTX_UUID --semantic 0.5 --bm25 0.5",
       "context search-config CTX_UUID --rerank --reranker voyage",
       "context search-config CTX_UUID --rerank --reranker self_hosted",
       "context search-config CTX_UUID --content-chunks",
-      "context search-config CTX_UUID --no-llm-selector",
       "context search-config CTX_UUID --fusion rrf",
       "context search-config CTX_UUID --user-facts-lane",
     ),
@@ -380,11 +382,15 @@ const searchConfig: Command = {
         name: "llm-selector",
         type: "switch",
         help:
-          "Let recall send summaries and content to the deployment's judge model to keep " +
-          "the results that answer the query. Context owner or workspace owner/admin only " +
-          "(server v0.115.0+)",
+          "Deprecated: no effect from server v0.191.0. Before it, let recall send summaries " +
+          "and content to the deployment's judge model to keep the results that answer the " +
+          "query. Context owner or workspace owner/admin only (server v0.115.0+)",
       },
-      { name: "no-llm-selector", type: "switch", help: "Turn the recall LLM selector off" },
+      {
+        name: "no-llm-selector",
+        type: "switch",
+        help: "Deprecated: no effect from server v0.191.0. Turn the recall LLM selector off",
+      },
       FUSION,
       {
         name: "user-facts-lane",
@@ -460,8 +466,15 @@ const searchConfig: Command = {
       }
     }
 
+    // The client's warnings (here: the deprecation note for the selector
+    // flags, memory-cloud#3077) go to this command's stderr.
+    const warnOnStderr = {
+      ...deps,
+      makeClient: (options: KaguraClientOptions) =>
+        deps.makeClient({ ...options, warn: (message: string) => deps.writeError(message) }),
+    };
     return runClientCommand(
-      deps,
+      warnOnStderr,
       undefined,
       (client) => client.updateSearchConfig({ contextId, ...patch }),
       { needsContext: false },

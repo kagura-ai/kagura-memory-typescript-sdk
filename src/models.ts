@@ -77,6 +77,10 @@ export interface ServerFeatures {
    * The recall LLM selector is a plan feature with a per-plan context cap
    * (`LLM_SELECTOR_REQUIRE_PLAN`; memory-cloud v0.115.0+, #2144; off by
    * default). @default false
+   *
+   * @deprecated No effect from memory-cloud 0.191.0 (memory-cloud#3077):
+   * recall no longer runs the selector, the plan gate is gone and the flag
+   * is always `false`. A later server release removes it.
    */
   llm_selector_require_plan?: boolean;
   [key: string]: boolean | undefined;
@@ -196,7 +200,10 @@ export interface UsageInfo {
  * than the field, or a surface that does not send it. At memory-cloud
  * v0.142.0 `getContextInfo` sends `llm_selector_enabled` /
  * `llm_selector_effective` only; `updateSearchConfig` returns both
- * `*_enabled` / `*_effective` pairs in its `config`. From memory-cloud
+ * `*_enabled` / `*_effective` pairs in its `config`. The `llm_selector_*`
+ * fields are deprecated: from memory-cloud v0.191.0 (#3077) the selector
+ * no longer runs, they keep fixed values, and a later server release
+ * removes them; a reply without them reads too. From memory-cloud
  * v0.178.0 (#2980) both replies also carry `fusion` and `fusion_effective`,
  * and from v0.184.0 (#3014) `user_facts_lane` (each absent from an older
  * server).
@@ -257,20 +264,53 @@ export interface SearchConfig {
   /** Where content goes with chunks on: `openai` or `self_hosted` (v0.112.0+). */
   embedding_provider?: string | null;
   /**
-   * The stored recall LLM-selector opt-in (v0.115.0+, #2144): an MCP
-   * `recall` may send the context's summaries and attached content to the
-   * deployment's judge model.
+   * The stored recall LLM-selector opt-in (v0.115.0+, #2144): before
+   * memory-cloud v0.191.0 an MCP `recall` could send the context's
+   * summaries and attached content to the deployment's judge model. From
+   * v0.191.0 the stored value is still reported and has no effect.
+   *
+   * @deprecated No effect from memory-cloud 0.191.0 (memory-cloud#3077): the
+   * recall LLM selector no longer runs. A later server release removes it.
    */
   llm_selector_enabled?: boolean | null;
-  /** Whether recall acts on it — the plan, where the deployment gates it (v0.115.0+). */
+  /**
+   * Whether recall acts on it — the plan, where the deployment gates it
+   * (v0.115.0+); always `false` from memory-cloud v0.191.0.
+   *
+   * @deprecated No effect from memory-cloud 0.191.0 (memory-cloud#3077): the
+   * recall LLM selector no longer runs. A later server release removes it.
+   */
   llm_selector_effective?: boolean | null;
-  /** The plan's `max_llm_selector_contexts`; `null` when not gated by plan. */
+  /**
+   * The plan's `max_llm_selector_contexts`; `null` when not gated by plan
+   * (always `null` on REST from memory-cloud v0.191.0).
+   *
+   * @deprecated No effect from memory-cloud 0.191.0 (memory-cloud#3077): the
+   * recall LLM selector no longer runs. A later server release removes it.
+   */
   llm_selector_limit?: number | null;
-  /** Contexts of the workspace with the selector on. */
+  /**
+   * Contexts of the workspace with the selector on (always `0` on REST
+   * from memory-cloud v0.191.0).
+   *
+   * @deprecated No effect from memory-cloud 0.191.0 (memory-cloud#3077): the
+   * recall LLM selector no longer runs. A later server release removes it.
+   */
   llm_selector_in_use?: number | null;
-  /** `plan`, `cap` or `permission`. */
+  /**
+   * `plan`, `cap` or `permission`; from memory-cloud v0.191.0 only
+   * `permission` or `null`.
+   *
+   * @deprecated No effect from memory-cloud 0.191.0 (memory-cloud#3077): the
+   * recall LLM selector no longer runs. A later server release removes it.
+   */
   llm_selector_disabled_reason?: string | null;
-  /** Whether the caller may change it. */
+  /**
+   * Whether the caller may change the stored value.
+   *
+   * @deprecated No effect from memory-cloud 0.191.0 (memory-cloud#3077): the
+   * recall LLM selector no longer runs. A later server release removes it.
+   */
   llm_selector_can_change?: boolean | null;
   /**
    * The stored hybrid fusion choice (memory-cloud v0.178.0+, #2980):
@@ -1440,6 +1480,10 @@ export interface SupersedeAcceptance {
  * `applied: false` carries only `reason` (`timeout`, `provider_error`,
  * `invalid_answer`, `daily_cap`, `too_large`, `no_provider`,
  * `counter_unavailable`, `inactive`), and the page is the unselected one.
+ *
+ * @deprecated No effect from memory-cloud 0.191.0 (memory-cloud#3077): the
+ * selector no longer runs and a recall reply never carries `selector`. An
+ * older server's reply still reads.
  */
 export interface RecallSelector {
   applied: boolean;
@@ -1465,7 +1509,8 @@ export interface RecallSelector {
  *   (v0.113.0+).
  * - Both: `content` on the top `full` rows (v0.114.0+, up to 1,500
  *   characters; `content_truncated` / `content_next_offset` when cut,
- *   `spans` when the LLM selector cut it to passages, v0.115.0+),
+ *   `spans` when the LLM selector cut it to passages, v0.115.0 to
+ *   v0.190.x),
  *   `observed_at` (v0.127.0+), `superseded_by`, `contradicts`,
  *   `supersede_candidate` and `folded` (v0.114.0+).
  * - `order: "date"` only (v0.182.0+, #3004): `date` and `date_source`,
@@ -1500,6 +1545,10 @@ export interface RecallResult {
   /**
    * Verbatim passages the LLM selector kept (v0.115.0+, #2144): character
    * offsets into the stored content, `end` exclusive.
+   *
+   * @deprecated No effect from memory-cloud 0.191.0 (memory-cloud#3077): the
+   * selector no longer runs and no row carries `spans`. An older server's
+   * reply still reads.
    */
   spans?: Array<{ start: number; end: number }>;
   type: string;
@@ -1571,7 +1620,13 @@ export interface RecallResponse {
    * failed, or the server predates it.
    */
   user_facts?: RecallResult[];
-  /** The LLM selector's report (v0.115.0+). */
+  /**
+   * The LLM selector's report (v0.115.0+).
+   *
+   * @deprecated No effect from memory-cloud 0.191.0 (memory-cloud#3077): the
+   * selector no longer runs and a reply never carries it. An older server's
+   * reply still reads.
+   */
   selector?: RecallSelector;
   /** Rows that kept their content after `maxChars` took some (v0.114.0+). */
   full_applied?: number;

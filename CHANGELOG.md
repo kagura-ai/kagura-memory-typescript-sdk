@@ -22,6 +22,28 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   and on each `remember_batch` item passes through unchanged. No behaviour
   change.
 
+### Deprecated
+
+- **The recall LLM selector switch** (memory-cloud v0.191.0,
+  memory-cloud#3077, #162). memory-cloud v0.191.0 no longer runs the
+  selector: `llm_selector_enabled` is still accepted and stored, with no
+  effect, and a later server release removes the argument and then refuses
+  a call that still sends it (`invalid_argument`, nothing changed).
+  `updateSearchConfig({ llmSelectorEnabled })` still sends it when set, so a
+  server before v0.191.0 can still switch the selector, and warns once per
+  client through `KaguraClientOptions.warn` (default `console.warn`);
+  without it nothing about the selector is sent, as before. `kagura-memory
+  context search-config --llm-selector / --no-llm-selector` likewise still
+  send it and print the warning on stderr; their help and the command
+  description say they are deprecated, and the `--no-llm-selector` example
+  is gone. `@deprecated` (no effect from memory-cloud 0.191.0) on
+  `UpdateSearchConfigOptions.llmSelectorEnabled`, the six
+  `SearchConfig.llm_selector_*` fields (from v0.191.0 `llm_selector_effective`
+  is always `false`), `ServerFeatures.llm_selector_require_plan` (always
+  `false`), `RecallSelector`, `RecallResponse.selector` and
+  `RecallResult.spans` (a v0.191.0 reply carries neither). Replies with or
+  without these keys read as before.
+
 ## [0.22.0] - 2026-11-26
 
 The user facts lane for memory-cloud 0.184.0, matching the Python SDK

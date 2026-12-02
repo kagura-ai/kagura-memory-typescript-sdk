@@ -29,18 +29,21 @@ import { optionLines, prose } from "../helpAssertions.js";
  * FakeServer's per-tool queues rather than pythonDumpHarness's one
  * recorded body per REST route; its `terminalText` reads what was printed.
  *
- * Two differences are by design. A message naming a command says
+ * Three differences are by design. A message naming a command says
  * `kagura-memory reference`, where Python's says `kagura reference`, as
- * this bin's help does. And a usage error (exit 2) is compared by its
+ * this bin's help does. A usage error (exit 2) is compared by its
  * `Error:` line: click prints its usage line and a `Try …` hint before it,
  * and this bin its help after it (README, "Command line"); a JSON parse
  * error up to the parser's own words, Python's `json` module there and
- * JavaScript's here.
+ * JavaScript's here. And `--llm-selector` / `--no-llm-selector` print a
+ * deprecation note on stderr first (a case's `notes`; memory-cloud#3077),
+ * which the Python CLI 0.44.0 predates.
  */
 
 import { describe, expect, it } from "vitest";
 
 import { runCli, type CliDeps } from "../../../src/cli/run.js";
+import { LLM_SELECTOR_DEPRECATION } from "../../../src/client.js";
 import { FakeServer, makeClient } from "../../fakeServer.js";
 import { terminalText } from "../../pythonDumpHarness.js";
 
@@ -59,6 +62,12 @@ interface Case {
   code: number;
   stdout: string;
   stderr: string;
+  /**
+   * Lines this bin prints on stderr before the Python CLI's, by design: the
+   * deprecation note of `--llm-selector` / `--no-llm-selector`
+   * (memory-cloud#3077, #162), which the Python CLI 0.44.0 predates.
+   */
+  notes?: string[];
 }
 
 const TEXTS: Record<string, string> = {
@@ -551,6 +560,7 @@ const CASES: Case[] = [
     argv: ["context", "search-config", "ctx", "--content-chunks", "--no-llm-selector"],
     replies: {"update_search_config": ["SEARCH_OK"]},
     calls: [["update_search_config", {"context_id": "ctx", "content_chunks_enabled": true, "llm_selector_enabled": false}]],
+    notes: [LLM_SELECTOR_DEPRECATION],
     code: 0,
     stdout: "{\n  \"status\": \"success\",\n  \"context_id\": \"ctx\",\n  \"config\": {\n    \"semantic_weight\": 0.6,\n    \"bm25_weight\": 0.4,\n    \"fetch_factor\": 3,\n    \"use_rerank\": false,\n    \"content_chunks_enabled\": true,\n    \"content_chunks_effective\": true,\n    \"llm_selector_enabled\": false,\n    \"llm_selector_effective\": false\n  }\n}\n",
     stderr: "",
@@ -569,6 +579,7 @@ const CASES: Case[] = [
     argv: ["context", "search-config", "ctx", "--llm-selector", "--fetch-factor", "4"],
     replies: {"update_search_config": ["SEARCH_OK"]},
     calls: [["update_search_config", {"context_id": "ctx", "fetch_factor": 4, "llm_selector_enabled": true}]],
+    notes: [LLM_SELECTOR_DEPRECATION],
     code: 0,
     stdout: "{\n  \"status\": \"success\",\n  \"context_id\": \"ctx\",\n  \"config\": {\n    \"semantic_weight\": 0.6,\n    \"bm25_weight\": 0.4,\n    \"fetch_factor\": 3,\n    \"use_rerank\": false,\n    \"content_chunks_enabled\": true,\n    \"content_chunks_effective\": true,\n    \"llm_selector_enabled\": false,\n    \"llm_selector_effective\": false\n  }\n}\n",
     stderr: "",
@@ -672,7 +683,10 @@ function asThisBin(stderr: string): string {
 
 async function expectPython(c: Case) {
   const result = await run(c);
-  const { code, out, err, calls, gets } = result;
+  const { code, out, calls, gets } = result;
+  const notes = c.notes ?? [];
+  expect(result.err.slice(0, notes.length)).toEqual(notes);
+  const err = result.err.slice(notes.length);
   expect(calls).toEqual(c.calls);
   expect(gets).toBe(c.gets ?? 0);
   expect(code).toBe(c.code);
@@ -765,11 +779,15 @@ describe("remember / update-memory / context search-config, as the Python CLI 0.
  * the help of each option #87 adds or rewords. This bin lays the options out
  * with Click's wrapping and range suffix. Full layouts are independently
  * checked by helpAudit111.test.ts.
+ *
+ * `context search-config`'s description and its `--llm-selector` help are
+ * no longer Python 0.44.0's: they mark the selector flags deprecated
+ * (memory-cloud#3077, #162). Both pages are fixed in the exception fixture
+ * (docs/cli-help-differences.md).
  */
 const PYTHON_DESCRIPTIONS: ReadonlyArray<readonly [string[], string]> = [
   [["remember"], "Store a memory directly (without AI analysis). Coordinates in --details must be JSON numbers, not strings: the server rejects string-typed lat/lon with a 422 by design. Updating a memory replaces details wholesale; `kagura update-memory --merge-details` revises location while keeping the other keys (or re-send them yourself)."],
   [["update-memory"], "Update an existing memory or upsert by external ID. Use --memory-id for in-place update, or --external-id for upsert. --details REPLACES the memory's details wholesale — the server does not deep-merge — so a bare --location without --merge-details drops every other details key (including the resource_id an --external-id upsert stores there: without it the next upsert of that id creates a new memory instead of replacing this one), and '{}' clears them. --merge-details sends --details/--location as a details_patch: the server merges their top-level keys over the current details in one call, keeps the keys they do not mention, and deletes a key given as null ('\"location\": null' too). --details-patch sends a patch you write yourself. On a server before memory- cloud 0.140.0 either falls back to reading the memory first with reference() and writing the merged object: two calls, not one atomic update (--expected- version still guards the write on 0.113.0+), and the read counts in the memory's access stats. A server before 0.82.0 ignores the patch instead of refusing it; the command confirms that version first, writes the merged details in a second call, and exits 1 naming any other new flag that server ignored (--add-tag, --remove-tag, --expected-version, --observed-at). Coordinates must be JSON numbers, not strings: the server rejects string- typed lat/lon with a 422 by design. --add-tag/--remove-tag edit the stored tags without resending them, and --expected-version makes the update fail, writing nothing, when another edit landed since you read the memory."],
-  [["context", "search-config"], "Update search configuration for a context. Weights must sum to 1.0. The weights and reranker settings need context editor access; --content-chunks and --llm-selector need the context owner or a workspace owner/admin, and where the deployment gates them by plan, the plan's feature and a free slot."],
 ];
 
 const PYTHON_OPTION_HELP: ReadonlyArray<readonly [string[], string, string]> = [
@@ -786,7 +804,6 @@ const PYTHON_OPTION_HELP: ReadonlyArray<readonly [string[], string, string]> = [
   [["update-memory"], "--details-patch", "JSON object merged into the stored details, top-level keys only; a null value deletes the key: '{\"status\": \"done\", \"assignee\": null}'. Needs --memory-id; not with --details/--location/--merge-details (server v0.140.0+)"],
   [["context", "search-config"], "--reranker", "Reranker provider (self_hosted: the deployment's keyless local reranker)"],
   [["context", "search-config"], "--content-chunks", "Embed long content as chunk vectors; sends memory content, not only summaries, to the embedding and rerank providers. Context owner or workspace owner/admin only (server v0.110.0+)"],
-  [["context", "search-config"], "--llm-selector", "Let recall send summaries and content to the deployment's judge model to keep the results that answer the query. Context owner or workspace owner/admin only (server v0.115.0+)"],
 ];
 
 async function help(command: string[]): Promise<string[]> {
