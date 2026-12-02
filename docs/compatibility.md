@@ -1,5 +1,130 @@
 # SDK ↔ memory-cloud Compatibility
 
+## 0.23.0
+
+**Min memory-cloud:** 0.75.0 — checked against memory-cloud up to **0.191.0** (parity target: the Python SDK and CLI 0.44.0, checked up to 0.142.0; the new surface follows the Python SDK 0.52.0).
+
+### What memory-cloud 0.185.0 – 0.191.0 changed for this SDK
+
+The server source and schema fixtures at `v0.184.0` and `v0.191.0` were
+compared with this SDK
+([#161](https://github.com/kagura-ai/kagura-memory-typescript-sdk/issues/161),
+[#162](https://github.com/kagura-ai/kagura-memory-typescript-sdk/issues/162),
+[#163](https://github.com/kagura-ai/kagura-memory-typescript-sdk/issues/163)).
+The OpenAPI snapshot adds four REST operations (the never-delivered count of
+a context, the public MCP endpoint usage statistics, the sync-installation
+publication usage statistics and the sync schema upgrade) and removes none;
+it adds nine schemas (the bodies of those routes and the sync run's
+`IndexProgress`) and these properties: `user_fact_mark_state` on the context
+search config response, `pending_events` on the indexer status,
+`budget_limited_phases` on the Sleep report summary and detail,
+`user_fact_mark` on the plan tier feature row, `index_progress` on the sync
+run detail and `record` / `field` / `reason` on the sync worker error; it
+removes no schema and no property. The MCP tool schema fixture is unchanged:
+no tool or input property is added, removed or renamed (tool descriptions
+changed). The changes this SDK acts on are covered by contract tests with
+mocked transports; no call was made through this SDK to a live server for
+this release.
+
+Per-surface floor: **0.186.0** `IndexerStatusResponse.pending_events` and
+`SleepReport.budget_limited_phases`; **0.188.0** the `RollbackSummary`
+counters `supersede_links_reversed`, `supersede_links_kept` and
+`supersede_candidates_restored`; **0.190.0** `SearchConfig.user_fact_mark_state`
+and `ServerFeatures.user_fact_mark_require_plan`. Deprecated:
+`updateSearchConfig({ llmSelectorEnabled })` and `kagura-memory context
+search-config --llm-selector / --no-llm-selector`, which have no effect from
+**0.191.0**.
+
+| Server | Change | This SDK |
+|---|---|---|
+| 0.185.0 | memories are kept until deleted: nothing removes a memory for age, and `persistence.consolidation_archive_min_age_days` of `remember` / `update_memory` is always `null` ([memory-cloud#3021](https://github.com/kagura-ai/memory-cloud/issues/3021)); recall-time association learning is opt-in; delivery times are recorded, not exposed | pass through: no argument and no reply shape changes |
+| 0.186.0 | `GET /api/v1/resources/{id}/indexer-status` adds `pending_events` ([memory-cloud#3038](https://github.com/kagura-ai/memory-cloud/issues/3038)) | `IndexerStatusResponse.pending_events` (below) |
+| 0.186.0 | Sleep run summaries carry `budget_limited_phases`, `{phase: "skipped" \| "cut"}`, on the REST report list and detail, `get_sleep_history` and `get_sleep_report` ([memory-cloud#3019](https://github.com/kagura-ai/memory-cloud/issues/3019)) | `SleepReport.budget_limited_phases` (below) |
+| 0.186.0 | MCP `list` takes `filters={"never_delivered": true}`; `GET /api/v1/memory/list?never_delivered=true` and `GET /api/v1/contexts/{id}/never-delivered-count` ([memory-cloud#3022](https://github.com/kagura-ai/memory-cloud/issues/3022)) | `listMatching({ filters })` sends the filter as given; the REST list parameter and the count route are not wrapped |
+| 0.186.0 | the MCP `reference` reply's memory carries `search_index: {searchable: false, state}` while `recall` cannot find it yet ([memory-cloud#3033](https://github.com/kagura-ai/memory-cloud/issues/3033)) | pass through: not typed; `reference` returns the reply as sent |
+| 0.186.0 – 0.187.0 | owner statistics of a public MCP endpoint and of a sync installation's publication ([memory-cloud#3035](https://github.com/kagura-ai/memory-cloud/issues/3035)); the REST public search ignores `use_rerank` (marked deprecated) | not wrapped |
+| 0.187.0 | the workspace memory limit is a typed quota refusal (`QUOTA-001`, `gate: "quota"`, `quota_type: "memories"`) ([memory-cloud#3022](https://github.com/kagura-ai/memory-cloud/issues/3022)) | already a `KaguraQuotaError` by its `gate`; no SDK change |
+| 0.188.0 | `rollback_sleep_run`'s summary adds `supersede_links_reversed`, `supersede_links_kept` and `supersede_candidates_restored` for a run with `apply_supersede` actions ([memory-cloud#3020](https://github.com/kagura-ai/memory-cloud/issues/3020)) | `RollbackSummary` reads them (below) |
+| 0.188.0 | a Sleep-applied supersede link neither hides nor folds: a `recall` row may carry `superseded_by` without `include_superseded`, and `changes_since` lists a `superseded` event for it; reworded `remember`, `recall`, `changes_since`, `get_sleep_report` and `rollback_sleep_run` descriptions ([memory-cloud#3020](https://github.com/kagura-ai/memory-cloud/issues/3020), [memory-cloud#3062](https://github.com/kagura-ai/memory-cloud/issues/3062)) | pass through: no argument and no reply shape changes; record schema version 2 of feed synchronization is not wrapped |
+| 0.189.0 | the user-fact mark (off by default): a `user_facts` row may carry any `type` when it is the caller's own (or a linked account's), `fact` rows still come from every author; while the mark is on only the context owner or a workspace owner/admin may change `user_facts_lane` (`permission_denied`, REST `403 AUTH-101`), and sending the stored value is a no-op ([memory-cloud#3068](https://github.com/kagura-ai/memory-cloud/issues/3068)) | documented (below), no reply shape change; the refusal is the existing `KaguraPermissionError` with `requiredRole` `"owner"` |
+| 0.189.0 | write lint code `user_fact_type` on `remember` and each `remember_batch` item; one more sentence in the MCP server instructions ([memory-cloud#3068](https://github.com/kagura-ai/memory-cloud/issues/3068)) | pass through: the lint entry comes back as sent, and the SDK keeps no copy of the instructions |
+| 0.189.0 | the usage export `GET /api/v1/observability/events`: epoch order, `410 cursor_expired`, `503` with `Retry-After: 5` ([memory-cloud#3060](https://github.com/kagura-ai/memory-cloud/issues/3060)) | not wrapped |
+| 0.190.0 | the search config reports `user_fact_mark_state` (`off`, `on` or `plan`; REST `null`, MCP left out when undetermined); `/system/info` adds `features.user_fact_mark_require_plan` ([memory-cloud#3076](https://github.com/kagura-ai/memory-cloud/issues/3076)) | `SearchConfig.user_fact_mark_state` and `ServerFeatures.user_fact_mark_require_plan` (below) |
+| 0.190.0 | plan tier rows add `user_fact_mark` and its `feature_enforcement` entry; "User-Fact Mark" in the plans' feature lists ([memory-cloud#3076](https://github.com/kagura-ai/memory-cloud/issues/3076)) | not wrapped |
+| 0.191.0 | the recall LLM selector no longer runs: `llm_selector_enabled` is accepted, stored and ignored, `llm_selector_effective` and `features.llm_selector_require_plan` are always `false`, and a `recall` reply carries no `selector` or `spans`; a later server release removes the argument ([memory-cloud#3077](https://github.com/kagura-ai/memory-cloud/issues/3077)) | deprecated (below): sent only when the caller sets it, with a warning |
+| 0.191.0 | a `409` `RES-002` that only means a row lock is held carries `Retry-After: 1`; status, code and message are unchanged ([memory-cloud#3075](https://github.com/kagura-ai/memory-cloud/issues/3075)) | no SDK change: the SDK does not retry on its own; the refusal stays a `KaguraConnectionError` with `code` `"RES-002"` |
+| 0.191.0 | sync activity reads no longer answer `409` during a synchronization; the operations status drops the `recall_selector` lane; `quota_usage` drops the `llm_selector` meter; the user-fact mark backfill command ([memory-cloud#3075](https://github.com/kagura-ai/memory-cloud/issues/3075), [memory-cloud#3077](https://github.com/kagura-ai/memory-cloud/issues/3077), [memory-cloud#3068](https://github.com/kagura-ai/memory-cloud/issues/3068)) | not wrapped |
+
+**The recall LLM selector is switched off (0.191.0, #162).** From 0.191.0
+recall no longer runs the selector for any context: no result is dropped or
+cut to passages, and a `recall` reply never carries `selector` or `spans`.
+`update_search_config` still accepts and stores `llm_selector_enabled` and
+still reports it; `llm_selector_effective` is always `false`, and the plan
+gate is gone. A later memory-cloud release removes the field, the argument
+and the reply keys; from then a call that still sends `llm_selector_enabled`
+is refused (`invalid_argument`, nothing changed). This release is step 1 of
+the SDK's removal: nothing is removed. `updateSearchConfig` sends
+`llm_selector_enabled` only when `llmSelectorEnabled` is set, as before, so a
+server before 0.191.0 still applies it, and then warns once per client
+through `KaguraClientOptions.warn` (default `console.warn`).
+`kagura-memory context search-config --llm-selector / --no-llm-selector` are
+marked deprecated in their help, still send the value and print the warning
+on stderr; without them nothing about the selector is sent. The six
+`SearchConfig.llm_selector_*` fields, `ServerFeatures.llm_selector_require_plan`,
+`RecallSelector`, `RecallResponse.selector` and `RecallResult.spans` stay and
+are marked `@deprecated`; replies with or without these keys read as before,
+and `llm_selector_contexts` stays a tier quota type for servers before
+0.191.0. A later SDK release stops sending the argument and removes the
+option, the flags and the fields.
+
+**The user-fact mark (0.189.0, 0.190.0, #161, #163).** From 0.189.0 a
+deployment can turn on a server-side user-fact mark (off by default). While
+it runs, a `user_facts` row may be a memory of any `type` that the caller (or
+an account linked to the caller's) wrote, besides the `fact` memories every
+reader gets, so a client must not assume `type === "fact"` on such a row; and
+changing `user_facts_lane` takes the context owner or a workspace
+owner/admin: an editor gets `KaguraPermissionError` with `requiredRole`
+`"owner"`, and sending the stored value is a no-op. `RecallResponse.user_facts`,
+`SearchConfig.user_facts_lane`, `updateSearchConfig({ userFactsLane })`, the
+`--user-facts-lane` help and the README say so. From 0.190.0 the mark can be
+a plan feature, and `SearchConfig.user_fact_mark_state` (`updateSearchConfig`'s
+`config`, `getContextInfo`'s `search_config`) reads `"off"` (the deployment
+does not run the mark), `"on"` (it runs for this workspace) or `"plan"` (the
+workspace's plan lacks the feature, so the lane returns `fact` memories
+only), typed `string` so a newer value passes; it is computed by the server
+and never sent, and it is left out of the model dump when the server does
+not send it. `ServerFeatures.user_fact_mark_require_plan` (`getServerInfo`)
+reads `false` when absent.
+
+**Reply fields (0.186.0, 0.188.0, #161).** `IndexerStatusResponse.pending_events`
+(`getIndexerStatus`, `resource indexer-status`): the resource's events the
+indexer has not applied yet, `null` when the server has no resource row for
+the slug. `SleepReport.budget_limited_phases` (`getSleepHistory`,
+`getSleepReport`, `sleep history`, `sleep report`): `{phase: "skipped" |
+"cut"}` with plain string values. `RollbackSummary.supersede_links_reversed`,
+`supersede_links_kept` and `supersede_candidates_restored` (`rollbackSleepRun`,
+`KaguraPartialRollbackError.summary`, `sleep rollback`): sent only for a run
+with `apply_supersede` actions, so read them as `?? 0`. Each is left out of
+the read and of the CLI's model dump when the server does not send it, so an
+older server's reply reads and prints as before (the Python CLI 0.52.0 prints
+its defaults there).
+
+**Passed through with no SDK change.** The `user_fact_type` lint code and
+the instructions sentence (0.189.0); the `reference` reply's `search_index`
+and `listMatching`'s `never_delivered` filter (0.186.0); the memory-limit
+quota refusal (0.187.0); the Sleep-applied supersede links in `recall` and
+`changes_since` (0.188.0); `Retry-After: 1` on a lock-wait `409 RES-002`
+(0.191.0: send the same request again after a second); the reworded tool
+descriptions (0.186.0 – 0.191.0); and 0.185.0's retention changes.
+
+**Not wrapped.** The never-delivered count route and the REST list's
+`never_delivered` parameter (0.186.0); the public MCP endpoint and sync
+publication usage statistics (0.186.0, 0.187.0); feed synchronization's
+record schema version 2 and its upgrade route (0.188.0); the usage export
+(0.189.0); the plan tier rows' `user_fact_mark` (0.190.0); the sync activity
+reads, the operations status, `quota_usage` and the backfill command
+(0.191.0); and the `/internal` routes. `MIN_SERVER_VERSION` stays **0.75.0**.
+
 ## 0.22.0
 
 **Min memory-cloud:** 0.75.0 — checked against memory-cloud up to **0.184.0** (parity target: the Python SDK and CLI 0.44.0, checked up to 0.142.0; the new surface follows the Python SDK 0.51.0).
