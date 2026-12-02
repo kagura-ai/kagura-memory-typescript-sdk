@@ -84,9 +84,11 @@ export interface ServerFeatures {
    */
   llm_selector_require_plan?: boolean;
   /**
-   * The user-fact mark is a plan feature (`USER_FACT_MARK_REQUIRE_PLAN`;
-   * memory-cloud v0.190.0+, #3076; off by default): only workspaces whose
-   * plan has it are judged, and nothing is refused. A context's
+   * The deployment gates the user-fact mark by plan
+   * (`USER_FACT_MARK_REQUIRE_PLAN`; memory-cloud v0.190.0+, #3076; off by
+   * default): where the mark runs, only workspaces whose plan has it are
+   * judged, and nothing is refused. `true` does not say that the mark runs
+   * at all (with the mark off every context reports `"off"`); a context's
    * {@link SearchConfig.user_fact_mark_state} says whether it runs there.
    * @default false
    */
@@ -340,8 +342,10 @@ export interface SearchConfig {
    * The user facts lane switch (memory-cloud v0.184.0+, #3014; `false` by
    * default): with it on, a recall of this context also returns up to two
    * memories about the user under {@link RecallResponse.user_facts}: rows
-   * typed `fact` and, where the deployment marks memories about the user
-   * (memory-cloud v0.189.0+), rows of any type. Absent from an older server.
+   * typed `fact` (whoever wrote them) and, where the deployment marks
+   * memories about the user (memory-cloud v0.189.0+), the caller's own rows
+   * of any type (written by the caller or an account linked to it, never
+   * another member's). Absent from an older server.
    * Sent by `updateSearchConfig`'s `config` and `getContextInfo`'s
    * `search_config`.
    */
@@ -1630,11 +1634,13 @@ export interface RecallResponse {
   /**
    * The context's user facts lane (memory-cloud v0.184.0+, #3014): up to
    * two memories about the user that matter for an answer but rank low for
-   * the question. They are rows typed `fact` and, where the deployment
-   * marks memories about the user (memory-cloud v0.189.0+), rows of any
-   * `type`, so do not assume `type === "fact"`. In the {@link RecallResult}
-   * shape (with their dates; `content` under the rule `full` sets for
-   * `results`, though the server drops it from these rows too when the
+   * the question. They are rows typed `fact` (whoever wrote them) and,
+   * where the deployment marks memories about the user (memory-cloud
+   * v0.189.0+), the caller's own rows of any `type` (written by the caller
+   * or an account linked to it; another member's marked `note` never
+   * appears here), so do not assume `type === "fact"`. In the
+   * {@link RecallResult} shape (with their dates; `content` under the rule
+   * `full` sets for `results`, though the server drops it from these rows too when the
    * reply would not otherwise fit `maxChars`, which `full_applied` does not
    * report). Never also in
    * `results`, and not counted in `count`. Present — possibly empty — when

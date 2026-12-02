@@ -1746,9 +1746,10 @@ facts lane, turned on with
 `updateSearchConfig({ contextId, userFactsLane: true })`: up to two memories
 about the user (health and physical limits, circumstances, constraints,
 needs) that matter for an answer but rank low for the question. They are
-rows typed `fact` and, where the deployment marks memories about the user
-(memory-cloud v0.189.0+), rows of any `type`, so do not assume
-`type === "fact"`. The switch takes the role of the other search settings
+rows typed `fact` (whoever wrote them) and, where the deployment marks
+memories about the user (memory-cloud v0.189.0+), the caller's own rows of
+any `type` (written by the caller or an account linked to it, never another
+member's), so do not assume `type === "fact"`. The switch takes the role of the other search settings
 (context editor or above); while the deployment marks memories about the
 user, only the context owner or a workspace owner/admin may change it (an
 editor gets `KaguraPermissionError` with `requiredRole` `"owner"`), and

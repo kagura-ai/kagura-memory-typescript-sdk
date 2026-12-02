@@ -24,8 +24,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - The user facts lane text for memory-cloud 0.189.0 (memory-cloud#3068,
   #161). Where a deployment marks memories that state something about the
-  user (off by default), a `user_facts` row may carry any `type`, not only
-  `fact`; `RecallResponse.user_facts`, `SearchConfig.user_facts_lane`,
+  user (off by default), a `user_facts` row the caller (or an account
+  linked to it) wrote may carry any `type`, not only `fact`, while `fact`
+  rows still come from every author; `RecallResponse.user_facts`, `SearchConfig.user_facts_lane`,
   `updateSearchConfig({ userFactsLane })`, the `--user-facts-lane` help and
   the README say so, and callers must not assume `type === "fact"`. While
   the mark is on, only the context owner or a workspace owner/admin may

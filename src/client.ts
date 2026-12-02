@@ -1053,8 +1053,10 @@ export interface UpdateSearchConfigOptions {
    * its memories about the user (health and physical limits,
    * circumstances, constraints, needs) and returns up to two not already in
    * `results` under {@link RecallResponse.user_facts}: rows typed `fact`
-   * and, where the deployment marks memories about the user (memory-cloud
-   * v0.189.0+), rows of any type. Skipped when the recall filters by
+   * (whoever wrote them) and, where the deployment marks memories about
+   * the user (memory-cloud v0.189.0+), the caller's own rows of any type
+   * (written by the caller or an account linked to it, never another
+   * member's). Skipped when the recall filters by
    * `type`, uses `order: "date"` or `contextIds`. It takes the role of the
    * other search settings (context editor or above), except while the
    * deployment marks memories about the user: then only the context owner
