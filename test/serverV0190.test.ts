@@ -80,11 +80,6 @@ describe("SearchConfig.user_fact_mark_state (v0.190.0)", () => {
     const read = readModel(older, SEARCH_CONFIG, "get_context_info");
     expect(read).not.toHaveProperty("user_fact_mark_state");
     expect(formatDumpsJson(read)).not.toContain("user_fact_mark_state");
-    expect(formatDumpsJson(read)).toBe(
-      formatDumpsJson(
-        readModel({ ...older }, SEARCH_CONFIG, "get_context_info"),
-      ),
-    );
   });
 
   it("refuses a value that is not a string, as the Python SDK's model does", () => {

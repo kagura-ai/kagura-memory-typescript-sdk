@@ -68,7 +68,7 @@ const LANE_REFUSAL = {
   error: "permission_denied",
   message:
     "Only the context owner or a workspace owner/admin can change user_facts_lane " +
-    "while the user-fact mark is on.",
+    "while the deployment's user-fact mark is on",
   required_role: "owner",
   help:
     "Ask the context owner or a workspace owner/admin to change user_facts_lane. " +

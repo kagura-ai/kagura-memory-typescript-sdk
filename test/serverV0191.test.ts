@@ -230,6 +230,9 @@ describe("/system/info's llm_selector_require_plan (always false from v0.191.0)"
     const info = await makeClient(server).getServerInfo();
     expect(info.version).toBe("0.191.0");
     expect(info.features?.content_chunks_require_plan).toBe(false);
+    // The body is returned as sent: the key stays absent (the model's
+    // `false` default applies to the dump, not to the returned object).
+    expect(info.features).not.toHaveProperty("llm_selector_require_plan");
   });
 });
 
