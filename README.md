@@ -965,6 +965,16 @@ added**, each on purpose or out of reach:
   drops (memory-cloud has then already counted the notices as delivered); a
   reply without it prints as 0.44.0 prints it, with no such key, and an
   unreadable block prints `null`.
+- Three newer reply fields print only when the server sends them, which
+  the Python CLI 0.44.0 drops: `resource indexer-status` prints
+  `pending_events` (memory-cloud v0.186.0+) after `recent_events`; `sleep
+  history` and `sleep report` print a run's `budget_limited_phases`
+  (v0.186.0+) after `source`; and `sleep rollback` prints
+  `supersede_links_reversed`, `supersede_links_kept` and
+  `supersede_candidates_restored` (v0.188.0+, sent only for a run with
+  `apply_supersede` actions) after `related_indexes_reverted`. A reply
+  without them prints as before, where the Python CLI 0.52.0 prints its
+  defaults (`null`, `0`).
 
 **`guardrails load` and `guardrails digest`** (memory-cloud v0.74.0+)
 take the context as an optional argument, else `context_id` from
@@ -2056,9 +2066,9 @@ Ephemeral, TTL-bounded, and excluded from recall — deliberately not memories.
 
 | Method | What it does |
 |--------|--------------|
-| `getSleepHistory` | Recent runs, newest first. Since v0.138.0 the server lists Sleep runs only unless `source` says otherwise (`"analysis"` for the rows Memory Analysis writes for its LLM spend, `"all"` for both), and each row carries `source`; older servers have no filter. |
+| `getSleepHistory` | Recent runs, newest first. Since v0.138.0 the server lists Sleep runs only unless `source` says otherwise (`"analysis"` for the rows Memory Analysis writes for its LLM spend, `"all"` for both), and each row carries `source`; older servers have no filter. From v0.186.0 each row carries `budget_limited_phases`, `{phase: "skipped" | "cut"}` (`{}` when the run's budget limited no phase; absent from an older server), as does `getSleepReport`'s report. |
 | `getSleepReport` | One run in detail, including the per-action audit log. `contextId` is not sent: the server finds the run by `reportId`. From v0.82.0 the log comes a page at a time (`actionsLimit`, default 50, at most 200; `maxChars` 10,000–100,000): while `actions_has_more` is true, pass `actions_next_cursor` as `actionsCursor`. An action too large for its page has `details_omitted` and `details_total_chars` instead of `details`; an analysis report carries a `note` (v0.140.0+). |
-| `rollbackSleepRun` | Reverse a completed or degraded run. The server commits per step, so a partial rollback is possible: it throws `KaguraPartialRollbackError` instead of returning, and the steps it did reverse stay reversed. There is no retry: the report is now `failed`, and the server will not roll back a `failed` report again. `err.summary` has the same counts a clean run returns, and the actions in `err.summary.errors` were not reversed and need handling some other way. `chunks_requeued` / `points_requeued` (v0.112.0+) count restored memories queued for the embedding sweep to rebuild — not errors. `related_indexes_reverted` (v0.153.0+) counts the undone entries of the server's opt-in Sleep related index; the server sends it only when at least one was undone, and `kagura-memory sleep rollback` prints 0 otherwise. |
+| `rollbackSleepRun` | Reverse a completed or degraded run. The server commits per step, so a partial rollback is possible: it throws `KaguraPartialRollbackError` instead of returning, and the steps it did reverse stay reversed. There is no retry: the report is now `failed`, and the server will not roll back a `failed` report again. `err.summary` has the same counts a clean run returns, and the actions in `err.summary.errors` were not reversed and need handling some other way. `chunks_requeued` / `points_requeued` (v0.112.0+) count restored memories queued for the embedding sweep to rebuild — not errors. `related_indexes_reverted` (v0.153.0+) counts the undone entries of the server's opt-in Sleep related index; the server sends it only when at least one was undone, and `kagura-memory sleep rollback` prints 0 otherwise. `supersede_links_reversed`, `supersede_links_kept` and `supersede_candidates_restored` (v0.188.0+) count the undone `apply_supersede` actions (links Sleep wrote from verified supersede suggestions, a deployment switch off by default): links removed, links left standing (changed or deleted since; not errors) and suggestions restored. The server sends each only when used, so read them as `?? 0`. |
 
 `getSleepReport` and `rollbackSleepRun`, and `kagura-memory sleep
 report|rollback`, send `report_id` only. Their `contextId` is ignored and

@@ -690,6 +690,9 @@ export const INDEXER_STATUS_RESPONSE: Model = {
     required("resource_id", "str"),
     optional("state", nullable({ model: INDEXER_STATE })),
     optional("recent_events", listOf({ model: RESOURCE_EVENT_ITEM }), []),
+    // memory-cloud v0.186.0 (#3038), last as in the Python SDK 0.52.0's
+    // model; left out when absent, so an older server's reply dumps as before.
+    whenSent("pending_events", nullable("int")),
   ],
 };
 
@@ -870,6 +873,11 @@ const SLEEP_REPORT_FIELDS: readonly Field[] = [
   required("llm_tokens_used", "int"),
   optional("llm_call_failures", nullable("int")),
   optional("source", nullable("str")),
+  // memory-cloud v0.186.0 (#3019), after `source` as in the Python SDK
+  // 0.52.0's model: `{phase: "skipped" | "cut"}`, plain strings so a newer
+  // value passes; left out when absent, so an older server's reply dumps as
+  // before.
+  whenSent("budget_limited_phases", nullable({ dictOf: "str" })),
 ];
 
 /** One `get_sleep_history` row, as Python's `SleepReport` reads it. */
@@ -927,6 +935,13 @@ export const ROLLBACK_SUMMARY: Model = {
       // memory-cloud v0.153.0+ (#144; Python 0.46.0 puts it here, before `errors`).
       "related_indexes_reverted",
     ].map((key) => optional(key, "int", 0)),
+    // memory-cloud v0.188.0+ (#3020), before `errors` as in the Python SDK
+    // 0.52.0's model. The server sends them only for a run with
+    // `apply_supersede` actions; left out when absent, so a summary without
+    // them dumps as before.
+    ...["supersede_links_reversed", "supersede_links_kept", "supersede_candidates_restored"].map((key) =>
+      whenSent(key, "int"),
+    ),
     optional("errors", listOf("str"), []),
   ],
 };

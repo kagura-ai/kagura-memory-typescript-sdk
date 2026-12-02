@@ -1069,6 +1069,15 @@ export interface IndexerStatusResponse {
   resource_id: string;
   state?: IndexerState | null;
   recent_events?: ResourceEventItem[];
+  /**
+   * The resource's events the indexer has not applied yet (memory-cloud
+   * v0.186.0+, memory-cloud#3038): those after `state.last_offset`, or all
+   * of them when `state` is `null`; 0 once the indexer has caught up.
+   * `null` when the server has no resource row for the slug
+   * (`recent_events` is then empty). Absent from an older server, and left
+   * out of the read then, so its reply reads and dumps as before.
+   */
+  pending_events?: number | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -1140,6 +1149,16 @@ export interface SleepReport {
    * for forward compatibility.
    */
   source?: string | null;
+  /**
+   * The phases of the run its budget limited, in run order, each mapped to
+   * `"skipped"` (not run, the budget was used up at entry) or `"cut"`
+   * (stopped with work left) (memory-cloud v0.186.0+, memory-cloud#3019);
+   * `{}` when none was. The server derives it when the report is read, so
+   * a report written before v0.186.0 carries it too. Values are typed
+   * `string`, so a newer one passes. Absent from an older server, and then
+   * left out of the CLI's model dump, so its reply prints as before.
+   */
+  budget_limited_phases?: Record<string, string> | null;
 }
 
 /**
@@ -1269,6 +1288,29 @@ export interface RollbackSummary {
    * rollback` prints reads an absent key as 0.
    */
   related_indexes_reverted?: number;
+  /**
+   * `apply_supersede` actions undone (memory-cloud v0.188.0+,
+   * memory-cloud#3020): a link Sleep wrote from a verified supersede
+   * suggestion (the deployment switch `sleep_supersede_apply_enabled`, off
+   * by default) removed, or the edge it retyped put back. The server sends
+   * this key and the two below only for a run with such actions, so read
+   * each as `?? 0`; `kagura-memory sleep rollback` prints them only when
+   * sent, so an older server's summary prints as before.
+   */
+  supersede_links_reversed?: number;
+  /**
+   * `apply_supersede` links left standing: changed since by a person or
+   * another writer, or deleted with a later merge's loser (memory-cloud
+   * v0.188.0+). Not errors. Sent only when used, as
+   * `supersede_links_reversed`.
+   */
+  supersede_links_kept?: number;
+  /**
+   * Supersede suggestions put back on their memory after the link was
+   * removed (memory-cloud v0.188.0+). Sent only when used, as
+   * `supersede_links_reversed`.
+   */
+  supersede_candidates_restored?: number;
   /** One entry per action that could not be reversed. */
   errors?: string[];
 }

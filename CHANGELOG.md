@@ -19,6 +19,23 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   determine it), so an older server's reply dumps as before.
   `ServerFeatures.user_fact_mark_require_plan` (`/api/v1/system/info`,
   `false` when absent): the mark is a plan feature on the deployment.
+- Three reply fields of newer servers that were dropped (#161), each left
+  out of the read and of the CLI's model dump when the server does not
+  send it, so an older server's reply reads and prints as before:
+  `IndexerStatusResponse.pending_events` (memory-cloud v0.186.0 or later,
+  memory-cloud#3038; `getIndexerStatus`, `resource indexer-status`), the
+  resource's events the indexer has not applied yet, `null` when the
+  server has no resource row for the slug;
+  `SleepReport.budget_limited_phases` (v0.186.0 or later,
+  memory-cloud#3019; `getSleepHistory`, `getSleepReport`, `sleep history`,
+  `sleep report`), `{phase: "skipped" | "cut"}` with plain string values;
+  and `RollbackSummary.supersede_links_reversed`, `supersede_links_kept`
+  and `supersede_candidates_restored` (v0.188.0 or later,
+  memory-cloud#3020; `rollbackSleepRun`, its
+  `KaguraPartialRollbackError.summary`, `sleep rollback`), sent only for a
+  run with `apply_supersede` actions, so read them as `?? 0`. The Python
+  SDK 0.52.0 reads the same fields in the same order, and its CLI prints
+  its defaults (`null`, `0`) when they are absent.
 
 ### Changed
 
