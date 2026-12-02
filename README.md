@@ -261,7 +261,9 @@ columns, so no name is cut. `--workspace-id` must be a UUID (exit 2).
 how hybrid recall fuses its two legs; any other value is a usage error
 (exit 2). **`--user-facts-lane` / `--no-user-facts-lane`** (v0.184.0+) turn
 the context's user facts lane on or off; giving both is a usage error, and
-without either the setting is not sent. `kagura-memory recall` prints the
+without either the setting is not sent. While the deployment marks memories
+about the user (v0.189.0+), they need the context owner or a workspace
+owner/admin. `kagura-memory recall` prints the
 reply's `user_facts`, when the server sends it, after `results`.
 
 **`update-memory --merge-details`** (and `--details-patch`, a patch you
@@ -1735,16 +1737,23 @@ for (const hit of timeline.results) {
 ```
 
 `user_facts` (memory-cloud v0.184.0+, #3014) comes from the context's user
-facts lane, which its owner or an editor turns on with
-`updateSearchConfig({ contextId, userFactsLane: true })`: up to two `fact`
-memories about the user (health and physical limits, circumstances,
-constraints, needs) that matter for an answer but rank low for the question.
-They are `RecallResult` rows with their dates, carry `content` under the
-rule `full` sets for `results` (the server drops it from them too when the
-reply would not otherwise fit `maxChars`; `full_applied` counts `results`
-only), are never also in `results` and are not counted in `count`. The key
-is present (possibly empty) when the lane ran and absent, never `null`, when
-it did not: the lane is off, the call filters by `type`, uses
+facts lane, turned on with
+`updateSearchConfig({ contextId, userFactsLane: true })`: up to two memories
+about the user (health and physical limits, circumstances, constraints,
+needs) that matter for an answer but rank low for the question. They are
+rows typed `fact` and, where the deployment marks memories about the user
+(memory-cloud v0.189.0+), rows of any `type`, so do not assume
+`type === "fact"`. The switch takes the role of the other search settings
+(context editor or above); while the deployment marks memories about the
+user, only the context owner or a workspace owner/admin may change it (an
+editor gets `KaguraPermissionError` with `requiredRole` `"owner"`), and
+sending the stored value is a no-op. The lane's rows are `RecallResult`
+rows with their dates, carry `content` under the rule `full` sets for
+`results` (the server drops it from them too when the reply would not
+otherwise fit `maxChars`; `full_applied` counts `results` only), are never
+also in `results` and are not counted in `count`. The key is present
+(possibly empty) when the lane ran and absent, never `null`, when it did
+not: the lane is off, the call filters by `type`, uses
 `order: "date"` or `contextIds`, the reply is `degraded`, the lane failed,
 or the server predates it.
 
@@ -2023,7 +2032,7 @@ the counterpart to `recall`'s probabilistic search.
 | `updateContext` | Change display name, summary, usage guide, visibility, lock. `isPublic: true` is plan-gated and throws `KaguraFeatureNotAvailableError` on a plan without public contexts. |
 | `deleteContext` | Delete by id. Locked contexts are refused. |
 | `mergeContexts` | Move memories between contexts. Both must share an embedding model and workspace. |
-| `updateSearchConfig` | Hybrid-search weights (must sum to 1.0 ±0.01), reranking (`useRerank`, which a `recall` that omits it follows) and the reranker (`voyage`, `cohere` or `self_hosted`), reinforce re-rank (`reinforceEnabled`, `reinforceMaxBoost`, `reinforceRequireHostArbitration`) and query routing (`routingMode`). `fusion` (v0.178.0+, sent only when set, not checked locally) picks how hybrid recall fuses its two legs: `auto` (the default: `weighted` when the weights are not 0.6 / 0.4, else the deployment's `HYBRID_FUSION`), `rrf` (suits conversation and work history) or `weighted` (with a higher `semanticWeight`, suits documents and manuals); the server refuses another value with `invalid_search_config`, a server from v0.82.0 to v0.177.x refuses the argument with `invalid_argument`, and one before v0.82.0 ignores it (success, nothing stored). The weights and reranker settings need context editor or above (`KaguraPermissionError`); a context that does not exist, or that the caller cannot reach, throws `KaguraNotFoundError` (`context_not_found`, v0.126.0+; older servers answered `permission_denied`). Returns the whole updated `config`, the only place the reinforce and routing fields come back; it also carries the content-chunk state (`content_chunks_enabled`, `_effective`, `_supported`, `_can_change`, `_disabled_reason`, `_in_use`, `_limit`, `_backfill_pending`, and `embedding_provider`; v0.110.0–v0.113.0) and the recall LLM selector's (`llm_selector_*`, v0.115.0+) and from v0.178.0 `fusion` with `fusion_effective`, the fusion recall resolves it to (`weighted`, `rrf` or the deployment's `keyword_floor`). `contentChunksEnabled` (v0.110.0+; on, memory content — not only summaries — goes to the embedding and rerank providers) and `llmSelectorEnabled` (v0.115.0+) turn them on or off; both need the context owner or a workspace owner/admin, and where the deployment gates them by plan, the plan's feature and a free slot (`KaguraFeatureNotAvailableError` / `KaguraQuotaError`). Write back the stored `*_enabled` flag and `fusion`, never `*_effective` / `fusion_effective`. `userFactsLane` (v0.184.0+, sent only when set; `false` turns it off) switches the context's user facts lane, which adds `user_facts` to its recall replies (see [Recall result shape](#recall-result-shape)); `config.user_facts_lane` echoes it, and a server from v0.82.0 that predates it refuses the argument with `invalid_argument`. |
+| `updateSearchConfig` | Hybrid-search weights (must sum to 1.0 ±0.01), reranking (`useRerank`, which a `recall` that omits it follows) and the reranker (`voyage`, `cohere` or `self_hosted`), reinforce re-rank (`reinforceEnabled`, `reinforceMaxBoost`, `reinforceRequireHostArbitration`) and query routing (`routingMode`). `fusion` (v0.178.0+, sent only when set, not checked locally) picks how hybrid recall fuses its two legs: `auto` (the default: `weighted` when the weights are not 0.6 / 0.4, else the deployment's `HYBRID_FUSION`), `rrf` (suits conversation and work history) or `weighted` (with a higher `semanticWeight`, suits documents and manuals); the server refuses another value with `invalid_search_config`, a server from v0.82.0 to v0.177.x refuses the argument with `invalid_argument`, and one before v0.82.0 ignores it (success, nothing stored). The weights and reranker settings need context editor or above (`KaguraPermissionError`); a context that does not exist, or that the caller cannot reach, throws `KaguraNotFoundError` (`context_not_found`, v0.126.0+; older servers answered `permission_denied`). Returns the whole updated `config`, the only place the reinforce and routing fields come back; it also carries the content-chunk state (`content_chunks_enabled`, `_effective`, `_supported`, `_can_change`, `_disabled_reason`, `_in_use`, `_limit`, `_backfill_pending`, and `embedding_provider`; v0.110.0–v0.113.0) and the recall LLM selector's (`llm_selector_*`, v0.115.0+) and from v0.178.0 `fusion` with `fusion_effective`, the fusion recall resolves it to (`weighted`, `rrf` or the deployment's `keyword_floor`). `contentChunksEnabled` (v0.110.0+; on, memory content — not only summaries — goes to the embedding and rerank providers) and `llmSelectorEnabled` (v0.115.0+) turn them on or off; both need the context owner or a workspace owner/admin, and where the deployment gates them by plan, the plan's feature and a free slot (`KaguraFeatureNotAvailableError` / `KaguraQuotaError`). Write back the stored `*_enabled` flag and `fusion`, never `*_effective` / `fusion_effective`. `userFactsLane` (v0.184.0+, sent only when set; `false` turns it off) switches the context's user facts lane, which adds `user_facts` to its recall replies (see [Recall result shape](#recall-result-shape)); `config.user_facts_lane` echoes it, and a server from v0.82.0 that predates it refuses the argument with `invalid_argument`. It takes the role of the other search settings, except while the deployment marks memories about the user (v0.189.0+): then only the context owner or a workspace owner/admin may change it (`KaguraPermissionError`, `requiredRole` `"owner"`), and sending the stored value is a no-op. |
 | `setupResource` | Context + resource entity + ingestion token in one transaction. The returned token is plaintext and shown once. The context is named `name`, or `resourceId` when that is omitted. `summary` is deprecated and no longer sent, since the server ignores it: set it afterwards with `updateContext`. Plan-gated: throws `KaguraFeatureNotAvailableError` on a plan without resources. |
 
 ### Agent run-state

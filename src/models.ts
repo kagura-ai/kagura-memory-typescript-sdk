@@ -291,9 +291,11 @@ export interface SearchConfig {
   /**
    * The user facts lane switch (memory-cloud v0.184.0+, #3014; `false` by
    * default): with it on, a recall of this context also returns up to two
-   * `fact` memories about the user under {@link RecallResponse.user_facts}.
-   * Absent from an older server. Sent by `updateSearchConfig`'s `config`
-   * and `getContextInfo`'s `search_config`.
+   * memories about the user under {@link RecallResponse.user_facts}: rows
+   * typed `fact` and, where the deployment marks memories about the user
+   * (memory-cloud v0.189.0+), rows of any type. Absent from an older server.
+   * Sent by `updateSearchConfig`'s `config` and `getContextInfo`'s
+   * `search_config`.
    */
   user_facts_lane?: boolean | null;
 }
@@ -1554,11 +1556,14 @@ export interface RecallResponse {
   order?: "date";
   /**
    * The context's user facts lane (memory-cloud v0.184.0+, #3014): up to
-   * two `fact` memories about the user that matter for an answer but rank
-   * low for the question, in the {@link RecallResult} shape (with their
-   * dates; `content` under the rule `full` sets for `results`, though the
-   * server drops it from these rows too when the reply would not otherwise
-   * fit `maxChars`, which `full_applied` does not report). Never also in
+   * two memories about the user that matter for an answer but rank low for
+   * the question. They are rows typed `fact` and, where the deployment
+   * marks memories about the user (memory-cloud v0.189.0+), rows of any
+   * `type`, so do not assume `type === "fact"`. In the {@link RecallResult}
+   * shape (with their dates; `content` under the rule `full` sets for
+   * `results`, though the server drops it from these rows too when the
+   * reply would not otherwise fit `maxChars`, which `full_applied` does not
+   * report). Never also in
    * `results`, and not counted in `count`. Present — possibly empty — when
    * the lane ran; absent (never `null`) when it did not: the context's
    * `user_facts_lane` is off, the call filters by `type`, uses

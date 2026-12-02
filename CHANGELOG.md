@@ -6,6 +6,22 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- The user facts lane text for memory-cloud 0.189.0 (memory-cloud#3068,
+  #161). Where a deployment marks memories that state something about the
+  user (off by default), a `user_facts` row may carry any `type`, not only
+  `fact`; `RecallResponse.user_facts`, `SearchConfig.user_facts_lane`,
+  `updateSearchConfig({ userFactsLane })`, the `--user-facts-lane` help and
+  the README say so, and callers must not assume `type === "fact"`. While
+  the mark is on, only the context owner or a workspace owner/admin may
+  change `user_facts_lane`: an editor gets `KaguraPermissionError` with
+  `requiredRole` `"owner"` (the existing mapping), and sending the stored
+  value is a no-op; `updateSearchConfig`, `context search-config` and the
+  README say so. The advisory write-lint code `user_fact_type` on `remember`
+  and on each `remember_batch` item passes through unchanged. No behaviour
+  change.
+
 ## [0.22.0] - 2026-11-26
 
 The user facts lane for memory-cloud 0.184.0, matching the Python SDK

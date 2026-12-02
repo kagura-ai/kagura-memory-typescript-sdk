@@ -342,7 +342,10 @@ const searchConfig: Command = {
     "  Weights must sum to 1.0. The weights and reranker settings need context\n" +
     "  editor access; --content-chunks and --llm-selector need the context owner or\n" +
     "  a workspace owner/admin, and where the deployment gates them by plan, the\n" +
-    "  plan's feature and a free slot.\n\n" +
+    "  plan's feature and a free slot. While the deployment marks memories about\n" +
+    "  the user (server v0.189.0+), --user-facts-lane and --no-user-facts-lane\n" +
+    "  need the context owner or a workspace owner/admin too; sending the stored\n" +
+    "  value is a no-op.\n\n" +
     examples(
       "context search-config CTX_UUID --semantic 0.5 --bm25 0.5",
       "context search-config CTX_UUID --rerank --reranker voyage",
@@ -387,8 +390,9 @@ const searchConfig: Command = {
         name: "user-facts-lane",
         type: "switch",
         help:
-          "Let recall also return up to two 'fact' memories about the user under " +
-          "user_facts (server v0.184.0+)",
+          "Let recall also return up to two memories about the user under " +
+          "user_facts: 'fact' rows, and rows of any type where the deployment " +
+          "marks them (server v0.184.0+; any type v0.189.0+)",
       },
       { name: "no-user-facts-lane", type: "switch", help: "Turn the user facts lane off" },
     ],

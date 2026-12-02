@@ -85,7 +85,12 @@ oracle and checks its page against the exception fixture.
 `context search-config --user-facts-lane / --no-user-facts-lane`
 (memory-cloud v0.184.0, #3014) turn the context's user facts lane on or off,
 also newer than the oracle; their help text and the `--user-facts-lane`
-example are fixed in the exception fixture.
+example are fixed in the exception fixture. From memory-cloud v0.189.0
+(memory-cloud#3068, #161) the `--user-facts-lane` help says that the lane's
+rows can be of any type where the deployment marks memories about the user,
+and the command description adds that the two switches then need the
+context owner or a workspace owner/admin and that sending the stored value
+is a no-op.
 
 `recall --order [relevance|date]` (memory-cloud v0.182.0, #3004) is the
 Python CLI's option of the same name, also newer than the oracle; its help

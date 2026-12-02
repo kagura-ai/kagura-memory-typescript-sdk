@@ -1028,13 +1028,18 @@ export interface UpdateSearchConfigOptions {
   /**
    * The user facts lane (memory-cloud v0.184.0+, #3014; off by default):
    * with it on, a recall of this context also runs one fixed search over
-   * its `fact` memories about the user (health and physical limits,
+   * its memories about the user (health and physical limits,
    * circumstances, constraints, needs) and returns up to two not already in
-   * `results` under {@link RecallResponse.user_facts}. Skipped when the
-   * recall filters by `type`, uses `order: "date"` or `contextIds`. Same
-   * role as the other search settings. Sent only when set — `false` turns
-   * it off; a server from v0.82.0 that predates it refuses it with
-   * `invalid_argument`.
+   * `results` under {@link RecallResponse.user_facts}: rows typed `fact`
+   * and, where the deployment marks memories about the user (memory-cloud
+   * v0.189.0+), rows of any type. Skipped when the recall filters by
+   * `type`, uses `order: "date"` or `contextIds`. It takes the role of the
+   * other search settings (context editor or above), except while the
+   * deployment marks memories about the user: then only the context owner
+   * or a workspace owner/admin may change it ({@link KaguraPermissionError}
+   * with `requiredRole` `"owner"` for an editor), and sending the stored
+   * value is a no-op. Sent only when set — `false` turns it off; a server
+   * from v0.82.0 that predates it refuses it with `invalid_argument`.
    */
   userFactsLane?: boolean;
 }
@@ -4923,10 +4928,11 @@ export class KaguraClient {
    * lane (v0.184.0+). Weights must sum to 1.0 (±0.01). The
    * weights, `fetchFactor` and the reranker settings need context editor or
    * above; `contentChunksEnabled` and `llmSelectorEnabled` need the context
-   * owner or a workspace owner/admin. Omitted fields keep their current
-   * values. Read the stored `*_enabled` flag in `config`, never the
-   * `*_effective` one, before writing it back: echoing an effective
-   * `false` would turn the setting off. The same goes for `fusion`
+   * owner or a workspace owner/admin, and so does `userFactsLane` while the
+   * deployment marks memories about the user (v0.189.0+). Omitted fields
+   * keep their current values. Read the stored `*_enabled` flag in
+   * `config`, never the `*_effective` one, before writing it back: echoing
+   * an effective `false` would turn the setting off. The same goes for `fusion`
    * (v0.178.0+): read `fusion`, never `fusion_effective`, whose resolved
    * value would pin the setting and drop `auto`.
    *
@@ -4936,8 +4942,9 @@ export class KaguraClient {
    *
    * @throws KaguraPermissionError when the caller may not write to the
    *   context (`requiredRole` is `null`), or may not change
-   *   `contentChunksEnabled` / `llmSelectorEnabled` (`requiredRole`
-   *   `"owner"`).
+   *   `contentChunksEnabled` / `llmSelectorEnabled`, or `userFactsLane`
+   *   while the deployment marks memories about the user (memory-cloud
+   *   v0.189.0+) (`requiredRole` `"owner"`).
    * @throws KaguraNotFoundError when the context does not exist or the
    *   caller cannot reach it (`context_not_found`, memory-cloud v0.126.0+;
    *   older servers answered `permission_denied`).
