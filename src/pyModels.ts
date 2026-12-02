@@ -690,6 +690,9 @@ export const INDEXER_STATUS_RESPONSE: Model = {
     required("resource_id", "str"),
     optional("state", nullable({ model: INDEXER_STATE })),
     optional("recent_events", listOf({ model: RESOURCE_EVENT_ITEM }), []),
+    // memory-cloud v0.186.0 (#3038), last as in the Python SDK 0.52.0's
+    // model; left out when absent, so an older server's reply dumps as before.
+    whenSent("pending_events", nullable("int")),
   ],
 };
 
@@ -736,6 +739,7 @@ const SERVER_FEATURES: Model = {
     optional("reranking", "bool", false),
     optional("content_chunks_require_plan", "bool", false),
     optional("llm_selector_require_plan", "bool", false),
+    optional("user_fact_mark_require_plan", "bool", false),
   ],
 };
 
@@ -869,6 +873,11 @@ const SLEEP_REPORT_FIELDS: readonly Field[] = [
   required("llm_tokens_used", "int"),
   optional("llm_call_failures", nullable("int")),
   optional("source", nullable("str")),
+  // memory-cloud v0.186.0 (#3019), after `source` as in the Python SDK
+  // 0.52.0's model: `{phase: "skipped" | "cut"}`, plain strings so a newer
+  // value passes; left out when absent, so an older server's reply dumps as
+  // before.
+  whenSent("budget_limited_phases", nullable({ dictOf: "str" })),
 ];
 
 /** One `get_sleep_history` row, as Python's `SleepReport` reads it. */
@@ -926,6 +935,13 @@ export const ROLLBACK_SUMMARY: Model = {
       // memory-cloud v0.153.0+ (#144; Python 0.46.0 puts it here, before `errors`).
       "related_indexes_reverted",
     ].map((key) => optional(key, "int", 0)),
+    // memory-cloud v0.188.0+ (#3020), before `errors` as in the Python SDK
+    // 0.52.0's model. The server sends them only for a run with
+    // `apply_supersede` actions; left out when absent, so a summary without
+    // them dumps as before.
+    ...["supersede_links_reversed", "supersede_links_kept", "supersede_candidates_restored"].map((key) =>
+      whenSent(key, "int"),
+    ),
     optional("errors", listOf("str"), []),
   ],
 };
@@ -981,6 +997,10 @@ export const SEARCH_CONFIG: Model = {
     whenSent("fusion_effective", nullable("str")),
     // memory-cloud v0.184.0 (#3014); left out when absent, as the fusion pair.
     whenSent("user_facts_lane", nullable("bool")),
+    // memory-cloud v0.190.0 (#3076): computed by the server, a plain string
+    // so a newer value passes; the MCP replies leave it out when it could
+    // not be determined, and so does the read.
+    whenSent("user_fact_mark_state", nullable("str")),
   ],
 };
 

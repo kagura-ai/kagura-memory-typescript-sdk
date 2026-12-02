@@ -167,6 +167,19 @@ import {
  */
 export const MIN_SERVER_VERSION = "0.75.0";
 
+/**
+ * The warning `updateSearchConfig` gives, once per client, for a set
+ * `llmSelectorEnabled` (memory-cloud#3077). Names the CLI flags too: the
+ * `context search-config` command prints it on stderr as is.
+ *
+ * @internal Not exported from the package entry point.
+ */
+export const LLM_SELECTOR_DEPRECATION =
+  "llm_selector_enabled is deprecated and has no effect from memory-cloud 0.191.0, which no " +
+  "longer runs the recall LLM selector; a later server release removes the argument and " +
+  "refuses a call that sends it. Stop setting it (llmSelectorEnabled, or --llm-selector / " +
+  "--no-llm-selector on the command line).";
+
 /** Parsed once, so a malformed {@link MIN_SERVER_VERSION} fails at import. */
 const MIN_SERVER_VERSION_TRIPLE = requireVersion(MIN_SERVER_VERSION, "MIN_SERVER_VERSION");
 
@@ -245,7 +258,8 @@ export interface KaguraClientOptions {
   /**
    * Where the client's advisory warnings go — the ones the Python SDK logs
    * on its `kagura_memory` logger: `checkServerVersion`'s below-minimum
-   * notice and `listEdges`' cut-direction notice. Default `console.warn`;
+   * notice, `listEdges`' cut-direction notice and `updateSearchConfig`'s
+   * deprecation notice for `llmSelectorEnabled`. Default `console.warn`;
    * pass `() => {}` to silence them, or a logger's method to route them.
    */
   warn?: (message: string) => void;
@@ -1000,13 +1014,21 @@ export interface UpdateSearchConfigOptions {
    */
   contentChunksEnabled?: boolean;
   /**
-   * Let an MCP `recall` send the context's summaries and attached content
-   * to the deployment's judge model, which keeps the results that answer
-   * the query and cuts their content to verbatim passages (`selector` /
-   * `spans` in the reply; memory-cloud v0.115.0+, #2144). Same owner rule;
-   * where the deployment gates it by plan, turning it on needs the
-   * `llm_selector` feature and a free slot (`llm_selector_contexts`). Sent
-   * when set.
+   * Before memory-cloud v0.191.0: let an MCP `recall` send the context's
+   * summaries and attached content to the deployment's judge model, which
+   * keeps the results that answer the query and cuts their content to
+   * verbatim passages (`selector` / `spans` in the reply; memory-cloud
+   * v0.115.0+, #2144). Same owner rule; before v0.191.0, where the
+   * deployment gates it by plan, turning it on needs the `llm_selector`
+   * feature and a free slot (`llm_selector_contexts`). Sent only when set,
+   * with a deprecation warning through {@link KaguraClientOptions.warn}
+   * (once per client); without it nothing is sent.
+   *
+   * @deprecated No effect from memory-cloud 0.191.0 (memory-cloud#3077):
+   * recall no longer runs the selector; the server still accepts and
+   * stores the value. A later server release removes the argument and
+   * refuses a call that still sends it (`invalid_argument`, nothing
+   * changed), so stop passing it.
    */
   llmSelectorEnabled?: boolean;
   /**
@@ -1028,13 +1050,20 @@ export interface UpdateSearchConfigOptions {
   /**
    * The user facts lane (memory-cloud v0.184.0+, #3014; off by default):
    * with it on, a recall of this context also runs one fixed search over
-   * its `fact` memories about the user (health and physical limits,
+   * its memories about the user (health and physical limits,
    * circumstances, constraints, needs) and returns up to two not already in
-   * `results` under {@link RecallResponse.user_facts}. Skipped when the
-   * recall filters by `type`, uses `order: "date"` or `contextIds`. Same
-   * role as the other search settings. Sent only when set — `false` turns
-   * it off; a server from v0.82.0 that predates it refuses it with
-   * `invalid_argument`.
+   * `results` under {@link RecallResponse.user_facts}: rows typed `fact`
+   * (whoever wrote them) and, where the deployment marks memories about
+   * the user (memory-cloud v0.189.0+), the caller's own rows of any type
+   * (written by the caller or an account linked to it, never another
+   * member's). Skipped when the recall filters by
+   * `type`, uses `order: "date"` or `contextIds`. It takes the role of the
+   * other search settings (context editor or above), except while the
+   * deployment marks memories about the user: then only the context owner
+   * or a workspace owner/admin may change it ({@link KaguraPermissionError}
+   * with `requiredRole` `"owner"` for an editor), and sending the stored
+   * value is a no-op. Sent only when set — `false` turns it off; a server
+   * from v0.82.0 that predates it refuses it with `invalid_argument`.
    */
   userFactsLane?: boolean;
 }
@@ -2440,6 +2469,8 @@ export class KaguraClient {
    * cannot change `name`).
    */
   private readonly contextNames = new Map<string, string>();
+  /** Whether `updateSearchConfig` has warned about `llmSelectorEnabled` (once per client). */
+  private llmSelectorWarned = false;
 
   constructor(options: KaguraClientOptions = {}) {
     const resolved = resolveAuth({
@@ -4918,15 +4949,17 @@ export class KaguraClient {
 
   /**
    * Update a context's search configuration: hybrid weights, reranker,
-   * reinforce re-rank, query routing, content chunks (v0.110.0+), the
-   * recall LLM selector (v0.115.0+), fusion (v0.178.0+) and the user facts
-   * lane (v0.184.0+). Weights must sum to 1.0 (±0.01). The
+   * reinforce re-rank, query routing, content chunks (v0.110.0+), fusion
+   * (v0.178.0+) and the user facts lane (v0.184.0+). The recall LLM
+   * selector switch (`llmSelectorEnabled`, v0.115.0+) is deprecated: no
+   * effect from v0.191.0. Weights must sum to 1.0 (±0.01). The
    * weights, `fetchFactor` and the reranker settings need context editor or
    * above; `contentChunksEnabled` and `llmSelectorEnabled` need the context
-   * owner or a workspace owner/admin. Omitted fields keep their current
-   * values. Read the stored `*_enabled` flag in `config`, never the
-   * `*_effective` one, before writing it back: echoing an effective
-   * `false` would turn the setting off. The same goes for `fusion`
+   * owner or a workspace owner/admin, and so does `userFactsLane` while the
+   * deployment marks memories about the user (v0.189.0+). Omitted fields
+   * keep their current values. Read the stored `*_enabled` flag in
+   * `config`, never the `*_effective` one, before writing it back: echoing
+   * an effective `false` would turn the setting off. The same goes for `fusion`
    * (v0.178.0+): read `fusion`, never `fusion_effective`, whose resolved
    * value would pin the setting and drop `auto`.
    *
@@ -4936,8 +4969,9 @@ export class KaguraClient {
    *
    * @throws KaguraPermissionError when the caller may not write to the
    *   context (`requiredRole` is `null`), or may not change
-   *   `contentChunksEnabled` / `llmSelectorEnabled` (`requiredRole`
-   *   `"owner"`).
+   *   `contentChunksEnabled` / `llmSelectorEnabled`, or `userFactsLane`
+   *   while the deployment marks memories about the user (memory-cloud
+   *   v0.189.0+) (`requiredRole` `"owner"`).
    * @throws KaguraNotFoundError when the context does not exist or the
    *   caller cannot reach it (`context_not_found`, memory-cloud v0.126.0+;
    *   older servers answered `permission_denied`).
@@ -4984,6 +5018,14 @@ export class KaguraClient {
       args.content_chunks_enabled = options.contentChunksEnabled;
     }
     if (isSet(options.llmSelectorEnabled)) {
+      // Deprecated (memory-cloud#3077): still sent when the caller sets it,
+      // so an older server can still switch the selector off; never sent
+      // otherwise, so a server that has removed the argument sees no call
+      // it refuses.
+      if (!this.llmSelectorWarned) {
+        this.llmSelectorWarned = true;
+        this.warn(LLM_SELECTOR_DEPRECATION);
+      }
       args.llm_selector_enabled = options.llmSelectorEnabled;
     }
     if (isSet(options.fusion)) {

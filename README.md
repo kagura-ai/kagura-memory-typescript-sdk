@@ -191,7 +191,7 @@ npx kagura-memory remember -s "Deploy key rotated" --content "..." --dedupe chec
 npx kagura-memory update-memory -m MEM_UUID --add-tag status:done --remove-tag status:open \
   --details-patch '{"status": "done"}' --expected-version 3   # partial edits (v0.140.0+), guarded (v0.113.0+)
 npx kagura-memory update-memory -m MEM_UUID --accept-supersede-candidate   # shadow the suggested older memory (v0.126.0+)
-npx kagura-memory context search-config CTX_UUID --content-chunks --no-llm-selector   # owner only (v0.110.0+ / v0.115.0+)
+npx kagura-memory context search-config CTX_UUID --content-chunks   # owner only (v0.110.0+)
 npx kagura-memory context search-config CTX_UUID --fusion rrf   # hybrid fusion: auto, rrf or weighted (v0.178.0+)
 npx kagura-memory context search-config CTX_UUID --user-facts-lane   # recall also returns user_facts (v0.184.0+)
 npx kagura-memory workspace list   # your workspaces; then context list --workspace-id WS_UUID (v0.177.0+)
@@ -261,7 +261,12 @@ columns, so no name is cut. `--workspace-id` must be a UUID (exit 2).
 how hybrid recall fuses its two legs; any other value is a usage error
 (exit 2). **`--user-facts-lane` / `--no-user-facts-lane`** (v0.184.0+) turn
 the context's user facts lane on or off; giving both is a usage error, and
-without either the setting is not sent. `kagura-memory recall` prints the
+without either the setting is not sent. While the deployment marks memories
+about the user (v0.189.0+), they need the context owner or a workspace
+owner/admin. **`--llm-selector` / `--no-llm-selector`** are deprecated: no
+effect from v0.191.0, which no longer runs the recall LLM selector; given,
+they are still sent, with a note on stderr, and without them nothing about
+the selector is sent. `kagura-memory recall` prints the
 reply's `user_facts`, when the server sends it, after `results`.
 
 **`update-memory --merge-details`** (and `--details-patch`, a patch you
@@ -960,6 +965,16 @@ added**, each on purpose or out of reach:
   drops (memory-cloud has then already counted the notices as delivered); a
   reply without it prints as 0.44.0 prints it, with no such key, and an
   unreadable block prints `null`.
+- Three newer reply fields print only when the server sends them, which
+  the Python CLI 0.44.0 drops: `resource indexer-status` prints
+  `pending_events` (memory-cloud v0.186.0+) after `recent_events`; `sleep
+  history` and `sleep report` print a run's `budget_limited_phases`
+  (v0.186.0+) after `source`; and `sleep rollback` prints
+  `supersede_links_reversed`, `supersede_links_kept` and
+  `supersede_candidates_restored` (v0.188.0+, sent only for a run with
+  `apply_supersede` actions) after `related_indexes_reverted`. A reply
+  without them prints as before, where the Python CLI 0.52.0 prints its
+  defaults (`null`, `0`).
 
 **`guardrails load` and `guardrails digest`** (memory-cloud v0.74.0+)
 take the context as an optional argument, else `context_id` from
@@ -1689,8 +1704,10 @@ explicit `full` makes every row eligible, and `full: 0` returns summaries
 only. `maxChars` (10,000–100,000, server default 20,000; v0.82.0+) bounds
 the whole reply: content goes first (`full_applied` counts the rows that
 kept it), then `context_summary` (`context_summary_omitted: true`), then
-the lowest-ranked rows (`truncated: true`). A context with the LLM
-selector on adds `selector` and per-row `spans` (v0.115.0+).
+the lowest-ranked rows (`truncated: true`). Before memory-cloud v0.191.0, a
+context with the LLM selector on added `selector` and per-row `spans`
+(v0.115.0+); from v0.191.0 the selector no longer runs and no reply carries
+them. Both are deprecated here and still read from an older server.
 
 ```ts
 const detailed = await client.recall({ contextId, query: "OAuth2", verbosity: "full", full: 0 });
@@ -1735,16 +1752,27 @@ for (const hit of timeline.results) {
 ```
 
 `user_facts` (memory-cloud v0.184.0+, #3014) comes from the context's user
-facts lane, which its owner or an editor turns on with
-`updateSearchConfig({ contextId, userFactsLane: true })`: up to two `fact`
-memories about the user (health and physical limits, circumstances,
-constraints, needs) that matter for an answer but rank low for the question.
-They are `RecallResult` rows with their dates, carry `content` under the
-rule `full` sets for `results` (the server drops it from them too when the
-reply would not otherwise fit `maxChars`; `full_applied` counts `results`
-only), are never also in `results` and are not counted in `count`. The key
-is present (possibly empty) when the lane ran and absent, never `null`, when
-it did not: the lane is off, the call filters by `type`, uses
+facts lane, turned on with
+`updateSearchConfig({ contextId, userFactsLane: true })`: up to two memories
+about the user (health and physical limits, circumstances, constraints,
+needs) that matter for an answer but rank low for the question. They are
+rows typed `fact` (whoever wrote them) and, where the deployment marks
+memories about the user (memory-cloud v0.189.0+), the caller's own rows of
+any `type` (written by the caller or an account linked to it, never another
+member's), so do not assume `type === "fact"`. The switch takes the role of the other search settings
+(context editor or above); while the deployment marks memories about the
+user, only the context owner or a workspace owner/admin may change it (an
+editor gets `KaguraPermissionError` with `requiredRole` `"owner"`), and
+sending the stored value is a no-op. The context's
+`search_config.user_fact_mark_state` (v0.190.0+) says whether the mark runs
+for its workspace: `off`, `on`, or `plan` (the workspace's plan lacks it,
+so the lane returns `fact` rows only). The lane's rows are `RecallResult`
+rows with their dates, carry `content` under the rule `full` sets for
+`results` (the server drops it from them too when the reply would not
+otherwise fit `maxChars`; `full_applied` counts `results` only), are never
+also in `results` and are not counted in `count`. The key is present
+(possibly empty) when the lane ran and absent, never `null`, when it did
+not: the lane is off, the call filters by `type`, uses
 `order: "date"` or `contextIds`, the reply is `degraded`, the lane failed,
 or the server predates it.
 
@@ -2019,11 +2047,11 @@ the counterpart to `recall`'s probabilistic search.
 | `listContexts` | The contexts you can see, most recently used first, as a slim name→id directory (`id`, `name`, `is_private`, `is_locked`, `last_used_at`; server v0.73.0+). `nameContains` filters (server v0.73.0+; older servers ignore it and return every context); `includeSummary` (capped at 300 chars), `includeDetails` (full `summary` + `embedding_model`) and `includeStats` (`memory_count`) add fields. From v0.169.0 the connection selects the workspace by scoped API key, MCP URL, then current workspace. From v0.170.0 `count` is the visible count before filtering, and older servers report quota usage. `total` is the page size. `can_create` and the response `limit` describe workspace-wide capacity. `hint` can explain an empty directory or a full workspace with hidden contexts. From v0.82.0 the directory is paged — 100 contexts a page, 20 with `includeDetails` and no `nameContains` — with `has_more` / `next_cursor`: pass `next_cursor` back as `cursor` for the next page, with the same `nameContains`. `limit` sets the page size, 1-200; more than 20 with `includeDetails` and no non-blank `nameContains` throws before any request, as the server would refuse it. Servers before v0.82.0 ignore `limit` and `cursor` and return every context. `nameContains` is sent trimmed, and not at all when blank. There is no `maxChars`: the page's 20,000-character budget is fixed, and a v0.82.0+ server refuses an argument `list_contexts` does not declare. The envelope's `limit` is the plan's context maximum, not the page size. `workspaceId` (v0.177.0+, sent only when set) lists another workspace the account is a member of instead of the connection's: then `count` / `total` describe that workspace, `limit` and `can_create` are absent, and an empty listing's `hint` says contexts there are created from a connection to it (`/mcp/w/<id>`). A workspace the caller is not a member of (or, under a workspace-scoped API key, any but the key's) throws `KaguraPermissionError` (`permission_denied`); a suspended one `KaguraError` `workspace_suspended`; one where the account has no seat `KaguraFeatureNotAvailableError`; a non-UUID, or the option on a server from v0.82.0 to v0.176.x, `invalid_argument` (one before v0.82.0 ignores it and lists the connection's workspace); a blank `workspaceId` throws before any request, as the server would read it as none. From v0.177.0 the reply also carries `other_workspaces` (how many other usable workspaces the account has, when there are any; never under a workspace-scoped key) and `workspaces_hint` (left out on the `google` / `microsoft` views). |
 | `listWorkspaces` | The workspaces the account is a member of (MCP `list_workspaces`, memory-cloud v0.177.0+), typed `AccountWorkspaceList`: `workspaces: [{id, name, role, current, usable, reason?}]` and `total`. `usable` says whether `listContexts({ workspaceId })` lists it now, `reason` why not (`workspace_suspended`, `feature_not_available`). The tool is in the `full` profile only but callable from any URL; a workspace-scoped API key sees only its workspace; it answers while the connection's workspace is suspended and is exempt from the daily MCP call limit. An older server throws `KaguraError` `unknown_tool`; a reply the model cannot read, `KaguraResponseError`. |
 | `createContext` | New context. Throws `KaguraQuotaError` when the workspace limit is reached. The SDK checks `can_create` from a one-row `listContexts({ limit: 1 })` page first. When `count` is below the workspace limit, the pre-check error reports the limit and sets `current` to `null`. Its `gate` and plan fields are `null`. Also throws `KaguraFeatureNotAvailableError` for a shared one (`isPrivate: false`) on a plan without shared contexts (server v0.75.0+). `embeddingModel` cannot be changed through the API afterwards (an operator can migrate it server-side, v0.66.0+). `resourceId` is deprecated and no longer sent, since the server ignores it: set it with `updateContext`, or use `setupResource`. |
-| `getContextInfo` | Metadata plus, by default, a memory-count breakdown. On server v0.74.0+ also a trimmed `guardrails` block: absent when the MCP URL carries `?guardrails=off`, `null` when the server's read failed; its `provenance` (v0.79.0+) labels the items as notes context editors stored, not operator instructions. `search_config` carries `llm_selector_enabled` / `llm_selector_effective` (v0.115.0+) and `fusion` / `fusion_effective` (v0.178.0+), and `user_facts_lane` (v0.184.0+). |
+| `getContextInfo` | Metadata plus, by default, a memory-count breakdown. On server v0.74.0+ also a trimmed `guardrails` block: absent when the MCP URL carries `?guardrails=off`, `null` when the server's read failed; its `provenance` (v0.79.0+) labels the items as notes context editors stored, not operator instructions. `search_config` carries `llm_selector_enabled` / `llm_selector_effective` (v0.115.0+; deprecated, no effect from v0.191.0, where `llm_selector_effective` is always `false`) and `fusion` / `fusion_effective` (v0.178.0+), `user_facts_lane` (v0.184.0+) and `user_fact_mark_state` (v0.190.0+: `off`, `on` or `plan`, whether the deployment runs the user-fact mark for the context's workspace; left out when the server could not determine it). |
 | `updateContext` | Change display name, summary, usage guide, visibility, lock. `isPublic: true` is plan-gated and throws `KaguraFeatureNotAvailableError` on a plan without public contexts. |
 | `deleteContext` | Delete by id. Locked contexts are refused. |
 | `mergeContexts` | Move memories between contexts. Both must share an embedding model and workspace. |
-| `updateSearchConfig` | Hybrid-search weights (must sum to 1.0 ±0.01), reranking (`useRerank`, which a `recall` that omits it follows) and the reranker (`voyage`, `cohere` or `self_hosted`), reinforce re-rank (`reinforceEnabled`, `reinforceMaxBoost`, `reinforceRequireHostArbitration`) and query routing (`routingMode`). `fusion` (v0.178.0+, sent only when set, not checked locally) picks how hybrid recall fuses its two legs: `auto` (the default: `weighted` when the weights are not 0.6 / 0.4, else the deployment's `HYBRID_FUSION`), `rrf` (suits conversation and work history) or `weighted` (with a higher `semanticWeight`, suits documents and manuals); the server refuses another value with `invalid_search_config`, a server from v0.82.0 to v0.177.x refuses the argument with `invalid_argument`, and one before v0.82.0 ignores it (success, nothing stored). The weights and reranker settings need context editor or above (`KaguraPermissionError`); a context that does not exist, or that the caller cannot reach, throws `KaguraNotFoundError` (`context_not_found`, v0.126.0+; older servers answered `permission_denied`). Returns the whole updated `config`, the only place the reinforce and routing fields come back; it also carries the content-chunk state (`content_chunks_enabled`, `_effective`, `_supported`, `_can_change`, `_disabled_reason`, `_in_use`, `_limit`, `_backfill_pending`, and `embedding_provider`; v0.110.0–v0.113.0) and the recall LLM selector's (`llm_selector_*`, v0.115.0+) and from v0.178.0 `fusion` with `fusion_effective`, the fusion recall resolves it to (`weighted`, `rrf` or the deployment's `keyword_floor`). `contentChunksEnabled` (v0.110.0+; on, memory content — not only summaries — goes to the embedding and rerank providers) and `llmSelectorEnabled` (v0.115.0+) turn them on or off; both need the context owner or a workspace owner/admin, and where the deployment gates them by plan, the plan's feature and a free slot (`KaguraFeatureNotAvailableError` / `KaguraQuotaError`). Write back the stored `*_enabled` flag and `fusion`, never `*_effective` / `fusion_effective`. `userFactsLane` (v0.184.0+, sent only when set; `false` turns it off) switches the context's user facts lane, which adds `user_facts` to its recall replies (see [Recall result shape](#recall-result-shape)); `config.user_facts_lane` echoes it, and a server from v0.82.0 that predates it refuses the argument with `invalid_argument`. |
+| `updateSearchConfig` | Hybrid-search weights (must sum to 1.0 ±0.01), reranking (`useRerank`, which a `recall` that omits it follows) and the reranker (`voyage`, `cohere` or `self_hosted`), reinforce re-rank (`reinforceEnabled`, `reinforceMaxBoost`, `reinforceRequireHostArbitration`) and query routing (`routingMode`). `fusion` (v0.178.0+, sent only when set, not checked locally) picks how hybrid recall fuses its two legs: `auto` (the default: `weighted` when the weights are not 0.6 / 0.4, else the deployment's `HYBRID_FUSION`), `rrf` (suits conversation and work history) or `weighted` (with a higher `semanticWeight`, suits documents and manuals); the server refuses another value with `invalid_search_config`, a server from v0.82.0 to v0.177.x refuses the argument with `invalid_argument`, and one before v0.82.0 ignores it (success, nothing stored). The weights and reranker settings need context editor or above (`KaguraPermissionError`); a context that does not exist, or that the caller cannot reach, throws `KaguraNotFoundError` (`context_not_found`, v0.126.0+; older servers answered `permission_denied`). Returns the whole updated `config`, the only place the reinforce and routing fields come back; it also carries the content-chunk state (`content_chunks_enabled`, `_effective`, `_supported`, `_can_change`, `_disabled_reason`, `_in_use`, `_limit`, `_backfill_pending`, and `embedding_provider`; v0.110.0–v0.113.0) and the recall LLM selector's (`llm_selector_*`, v0.115.0+; deprecated: fixed values from v0.191.0, `llm_selector_effective` always `false`) and from v0.178.0 `fusion` with `fusion_effective`, the fusion recall resolves it to (`weighted`, `rrf` or the deployment's `keyword_floor`). `contentChunksEnabled` (v0.110.0+; on, memory content — not only summaries — goes to the embedding and rerank providers) turns content chunks on or off; it needs the context owner or a workspace owner/admin, and where the deployment gates it by plan, the plan's feature and a free slot (`KaguraFeatureNotAvailableError` / `KaguraQuotaError`). `llmSelectorEnabled` (v0.115.0+, same owner rule) is deprecated: memory-cloud v0.191.0 no longer runs the recall LLM selector, so it has no effect there, and a later server release removes the argument and refuses a call that still sends it. It is sent only when set, with a warning through the client's `warn` (once per client); stop passing it. Write back the stored `*_enabled` flag and `fusion`, never `*_effective` / `fusion_effective`. `userFactsLane` (v0.184.0+, sent only when set; `false` turns it off) switches the context's user facts lane, which adds `user_facts` to its recall replies (see [Recall result shape](#recall-result-shape)); `config.user_facts_lane` echoes it, and a server from v0.82.0 that predates it refuses the argument with `invalid_argument`. It takes the role of the other search settings, except while the deployment marks memories about the user (v0.189.0+): then only the context owner or a workspace owner/admin may change it (`KaguraPermissionError`, `requiredRole` `"owner"`), and sending the stored value is a no-op. `config.user_fact_mark_state` (v0.190.0+, computed by the server, never sent) says whether the deployment runs that mark for the context's workspace: `off` (it does not), `on` (memories of the context are judged while the lane is on) or `plan` (the mark is a plan feature the workspace's plan lacks: the lane returns `fact` memories only); it is left out when the server could not determine it. |
 | `setupResource` | Context + resource entity + ingestion token in one transaction. The returned token is plaintext and shown once. The context is named `name`, or `resourceId` when that is omitted. `summary` is deprecated and no longer sent, since the server ignores it: set it afterwards with `updateContext`. Plan-gated: throws `KaguraFeatureNotAvailableError` on a plan without resources. |
 
 ### Agent run-state
@@ -2038,9 +2066,9 @@ Ephemeral, TTL-bounded, and excluded from recall — deliberately not memories.
 
 | Method | What it does |
 |--------|--------------|
-| `getSleepHistory` | Recent runs, newest first. Since v0.138.0 the server lists Sleep runs only unless `source` says otherwise (`"analysis"` for the rows Memory Analysis writes for its LLM spend, `"all"` for both), and each row carries `source`; older servers have no filter. |
+| `getSleepHistory` | Recent runs, newest first. Since v0.138.0 the server lists Sleep runs only unless `source` says otherwise (`"analysis"` for the rows Memory Analysis writes for its LLM spend, `"all"` for both), and each row carries `source`; older servers have no filter. From v0.186.0 each row carries `budget_limited_phases`, `{phase: "skipped" | "cut"}` (`{}` when the run's budget limited no phase; absent from an older server), as does `getSleepReport`'s report. |
 | `getSleepReport` | One run in detail, including the per-action audit log. `contextId` is not sent: the server finds the run by `reportId`. From v0.82.0 the log comes a page at a time (`actionsLimit`, default 50, at most 200; `maxChars` 10,000–100,000): while `actions_has_more` is true, pass `actions_next_cursor` as `actionsCursor`. An action too large for its page has `details_omitted` and `details_total_chars` instead of `details`; an analysis report carries a `note` (v0.140.0+). |
-| `rollbackSleepRun` | Reverse a completed or degraded run. The server commits per step, so a partial rollback is possible: it throws `KaguraPartialRollbackError` instead of returning, and the steps it did reverse stay reversed. There is no retry: the report is now `failed`, and the server will not roll back a `failed` report again. `err.summary` has the same counts a clean run returns, and the actions in `err.summary.errors` were not reversed and need handling some other way. `chunks_requeued` / `points_requeued` (v0.112.0+) count restored memories queued for the embedding sweep to rebuild — not errors. `related_indexes_reverted` (v0.153.0+) counts the undone entries of the server's opt-in Sleep related index; the server sends it only when at least one was undone, and `kagura-memory sleep rollback` prints 0 otherwise. |
+| `rollbackSleepRun` | Reverse a completed or degraded run. The server commits per step, so a partial rollback is possible: it throws `KaguraPartialRollbackError` instead of returning, and the steps it did reverse stay reversed. There is no retry: the report is now `failed`, and the server will not roll back a `failed` report again. `err.summary` has the same counts a clean run returns, and the actions in `err.summary.errors` were not reversed and need handling some other way. `chunks_requeued` / `points_requeued` (v0.112.0+) count restored memories queued for the embedding sweep to rebuild — not errors. `related_indexes_reverted` (v0.153.0+) counts the undone entries of the server's opt-in Sleep related index; the server sends it only when at least one was undone, and `kagura-memory sleep rollback` prints 0 otherwise. `supersede_links_reversed`, `supersede_links_kept` and `supersede_candidates_restored` (v0.188.0+) count the undone `apply_supersede` actions (links Sleep wrote from verified supersede suggestions, a deployment switch off by default): links removed, links left standing (changed or deleted since; not errors) and suggestions restored. The server sends each only when used, so read them as `?? 0`. |
 
 `getSleepReport` and `rollbackSleepRun`, and `kagura-memory sleep
 report|rollback`, send `report_id` only. Their `contextId` is ignored and
@@ -2068,7 +2096,7 @@ v0.140.0 `rollbackSleepRun` refuses a Memory Analysis report (`source:
 
 | Method | What it does |
 |--------|--------------|
-| `getServerInfo` | Version, deployment feature flags, and (v0.69.0+) the reranker defaults new contexts start with, under `search_defaults` (from v0.112.0 also `content_chunks_enabled`, a new context's chunk setting). `content_chunks_require_plan` (v0.113.0+) and `llm_selector_require_plan` (v0.115.0+) say the deployment gates those features by plan. |
+| `getServerInfo` | Version, deployment feature flags, and (v0.69.0+) the reranker defaults new contexts start with, under `search_defaults` (from v0.112.0 also `content_chunks_enabled`, a new context's chunk setting). `content_chunks_require_plan` (v0.113.0+) and `llm_selector_require_plan` (v0.115.0+) say the deployment gates those features by plan; `llm_selector_require_plan` is deprecated and always `false` from v0.191.0. `user_fact_mark_require_plan` (v0.190.0+) says the user-fact mark is a plan feature: only workspaces whose plan has it are judged, and nothing is refused. |
 | `checkServerVersion` | Compare against `MIN_SERVER_VERSION` (0.75.0). Advisory: logs, and never throws on an old version; a body that is not a `ServerInfo` throws `KaguraResponseError`, as in `getServerInfo`. Reads the version as the Python SDK does: `v0.75.0`, `0.75.0+build` and `0.75.0.post1` meet it, a pre-release of it (`0.75.0-rc1`, `0.75.0rc1`, `0.75.0.dev1`) does not, and a version it cannot read (`0.75`, `main-abc123`) is not compared. |
 | `getUsage` | Workspace quota and usage: `used` / `limit` for memories, contexts, members and today's MCP calls. `capacity_lock` is `null` unless the workspace is over its Free capacity (memory-cloud v0.99.0+; absent before): then the same figures `KaguraCapacityLockedError` carries, with `cleanup_url` and `help`. A `capacity_lock` the Python SDK's `CapacityLock` model refuses throws `KaguraResponseError`. |
 | `getMemoryStats` | Per-memory usage stats, sortable and paged. |

@@ -88,7 +88,13 @@ describe("v0.141.0 response fields", () => {
       SERVER_INFO,
       "KaguraClient.get_server_info",
     );
-    expect(v0141.features).toEqual({ ...features, content_chunks_require_plan: true, llm_selector_require_plan: false });
+    // user_fact_mark_require_plan (v0.190.0) reads as its default here.
+    expect(v0141.features).toEqual({
+      ...features,
+      content_chunks_require_plan: true,
+      llm_selector_require_plan: false,
+      user_fact_mark_require_plan: false,
+    });
     expect(v0141.search_defaults).toEqual({ use_rerank: true, content_chunks_enabled: true });
     const older = readModel(body({}), SERVER_INFO, "KaguraClient.get_server_info");
     expect(older.features).toMatchObject({ content_chunks_require_plan: false, llm_selector_require_plan: false });

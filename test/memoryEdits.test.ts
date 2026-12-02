@@ -669,13 +669,17 @@ describe("updateSearchConfig: contentChunksEnabled and llmSelectorEnabled", () =
   it("sends each when set, false included, and neither by default", async () => {
     const server = new FakeServer();
     server.toolResults.update_search_config = { status: "success", config: {} };
-    const client = makeClient(server);
+    // llmSelectorEnabled is deprecated (memory-cloud v0.191.0, #162): still
+    // sent when set, with one warning per client (serverV0191.test.ts).
+    const warnings: string[] = [];
+    const client = makeClient(server, { warn: (m: string) => void warnings.push(m) });
     await client.updateSearchConfig({ contextId: CTX, contentChunksEnabled: true, llmSelectorEnabled: false });
     await client.updateSearchConfig({ contextId: CTX, llmSelectorEnabled: true });
     await client.updateSearchConfig({ contextId: CTX, fetchFactor: 3 });
     expect(server.toolCallArgs(0)).toEqual({ context_id: CTX, content_chunks_enabled: true, llm_selector_enabled: false });
     expect(server.toolCallArgs(1)).toEqual({ context_id: CTX, llm_selector_enabled: true });
     expect(server.toolCallArgs(2)).toEqual({ context_id: CTX, fetch_factor: 3 });
+    expect(warnings).toHaveLength(1);
   });
 });
 
@@ -765,7 +769,8 @@ function strictServer(declared: Record<string, readonly string[]>): FakeServer {
 describe("against a strict server", () => {
   it("a v0.143.0 fake accepts every new argument, so each wire name is one it declares", async () => {
     const server = strictServer(DECLARED_V0143);
-    const client = makeClient(server);
+    // Silences the llmSelectorEnabled deprecation warning (#162).
+    const client = makeClient(server, { warn: () => {} });
     await client.remember({
       ...BASE,
       observedAt: "2026-11-01",

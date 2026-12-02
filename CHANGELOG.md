@@ -6,6 +6,76 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `SearchConfig.user_fact_mark_state` (memory-cloud v0.190.0 or later,
+  memory-cloud#3076, #163): whether the deployment runs the user-fact mark
+  for the context's workspace, `"off"`, `"on"` or `"plan"` (the mark is a
+  plan feature the workspace's plan lacks: the user facts lane returns
+  `fact` memories only). Typed `string`, so a newer value passes; computed
+  by the server and never sent. Read from `updateSearchConfig`'s `config`
+  and `getContextInfo`'s `search_config`; left out of the model dump when
+  the server does not send it (an older server, or one that could not
+  determine it), so an older server's reply dumps as before.
+  `ServerFeatures.user_fact_mark_require_plan` (`/api/v1/system/info`,
+  `false` when absent): the mark is a plan feature on the deployment.
+- Three reply fields of newer servers that were dropped (#161), each left
+  out of the read and of the CLI's model dump when the server does not
+  send it, so an older server's reply reads and prints as before:
+  `IndexerStatusResponse.pending_events` (memory-cloud v0.186.0 or later,
+  memory-cloud#3038; `getIndexerStatus`, `resource indexer-status`), the
+  resource's events the indexer has not applied yet, `null` when the
+  server has no resource row for the slug;
+  `SleepReport.budget_limited_phases` (v0.186.0 or later,
+  memory-cloud#3019; `getSleepHistory`, `getSleepReport`, `sleep history`,
+  `sleep report`), `{phase: "skipped" | "cut"}` with plain string values;
+  and `RollbackSummary.supersede_links_reversed`, `supersede_links_kept`
+  and `supersede_candidates_restored` (v0.188.0 or later,
+  memory-cloud#3020; `rollbackSleepRun`, its
+  `KaguraPartialRollbackError.summary`, `sleep rollback`), sent only for a
+  run with `apply_supersede` actions, so read them as `?? 0`. The Python
+  SDK 0.52.0 reads the same fields in the same order, and its CLI prints
+  its defaults (`null`, `0`) when they are absent.
+
+### Changed
+
+- The user facts lane text for memory-cloud 0.189.0 (memory-cloud#3068,
+  #161). Where a deployment marks memories that state something about the
+  user (off by default), a `user_facts` row the caller (or an account
+  linked to it) wrote may carry any `type`, not only `fact`, while `fact`
+  rows still come from every author; `RecallResponse.user_facts`, `SearchConfig.user_facts_lane`,
+  `updateSearchConfig({ userFactsLane })`, the `--user-facts-lane` help and
+  the README say so, and callers must not assume `type === "fact"`. While
+  the mark is on, only the context owner or a workspace owner/admin may
+  change `user_facts_lane`: an editor gets `KaguraPermissionError` with
+  `requiredRole` `"owner"` (the existing mapping), and sending the stored
+  value is a no-op; `updateSearchConfig`, `context search-config` and the
+  README say so. The advisory write-lint code `user_fact_type` on `remember`
+  and on each `remember_batch` item passes through unchanged. No behaviour
+  change.
+
+### Deprecated
+
+- **The recall LLM selector switch** (memory-cloud v0.191.0,
+  memory-cloud#3077, #162). memory-cloud v0.191.0 no longer runs the
+  selector: `llm_selector_enabled` is still accepted and stored, with no
+  effect, and a later server release removes the argument and then refuses
+  a call that still sends it (`invalid_argument`, nothing changed).
+  `updateSearchConfig({ llmSelectorEnabled })` still sends it when set, so a
+  server before v0.191.0 can still switch the selector, and warns once per
+  client through `KaguraClientOptions.warn` (default `console.warn`);
+  without it nothing about the selector is sent, as before. `kagura-memory
+  context search-config --llm-selector / --no-llm-selector` likewise still
+  send it and print the warning on stderr; their help and the command
+  description say they are deprecated, and the `--no-llm-selector` example
+  is gone. `@deprecated` (no effect from memory-cloud 0.191.0) on
+  `UpdateSearchConfigOptions.llmSelectorEnabled`, the six
+  `SearchConfig.llm_selector_*` fields (from v0.191.0 `llm_selector_effective`
+  is always `false`), `ServerFeatures.llm_selector_require_plan` (always
+  `false`), `RecallSelector`, `RecallResponse.selector` and
+  `RecallResult.spans` (a v0.191.0 reply carries neither). Replies with or
+  without these keys read as before.
+
 ## [0.22.0] - 2026-11-26
 
 The user facts lane for memory-cloud 0.184.0, matching the Python SDK

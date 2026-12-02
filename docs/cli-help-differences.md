@@ -26,7 +26,7 @@ The audit test also checks that no registered command escapes this comparison.
 | `auth status` | Usage/description wording. |
 | `auth token` | Usage/description wording. |
 | `context list` | Usage/description wording; option text, metavar, default wording, or switch grouping: `--workspace-id TEXT` (#154). |
-| `context search-config` | Usage/description wording; option text, metavar, default wording, or switch grouping: `--fusion [auto\|rrf\|weighted]` (#154), `--user-facts-lane`, `--no-user-facts-lane` (memory-cloud#3014), `--rerank`, `--no-rerank`, `--content-chunks`, `--no-content-chunks`, `--llm-selector`, `--no-llm-selector`, `--rerank / --no-rerank`, `--content-chunks / --no-content-chunks`, `--llm-selector / --no-llm-selector`. |
+| `context search-config` | Usage/description wording; option text, metavar, default wording, or switch grouping: `--fusion [auto\|rrf\|weighted]` (#154), `--user-facts-lane`, `--no-user-facts-lane` (memory-cloud#3014), `--rerank`, `--no-rerank`, `--content-chunks`, `--no-content-chunks`, `--llm-selector`, `--no-llm-selector` (deprecated, memory-cloud#3077), `--rerank / --no-rerank`, `--content-chunks / --no-content-chunks`, `--llm-selector / --no-llm-selector`. |
 | `context update` | option text, metavar, default wording, or switch grouping: `--lock`, `--unlock`, `--lock / --unlock`. |
 | `edge create` | Usage/description wording; option text, metavar, default wording, or switch grouping: `--type TEXT`, `--weight FLOAT`, `--confidence FLOAT`. |
 | `edge list` | option text, metavar, default wording, or switch grouping: `--min-weight FLOAT`. |
@@ -85,7 +85,21 @@ oracle and checks its page against the exception fixture.
 `context search-config --user-facts-lane / --no-user-facts-lane`
 (memory-cloud v0.184.0, #3014) turn the context's user facts lane on or off,
 also newer than the oracle; their help text and the `--user-facts-lane`
-example are fixed in the exception fixture.
+example are fixed in the exception fixture. From memory-cloud v0.189.0
+(memory-cloud#3068, #161) the `--user-facts-lane` help says that the lane's
+rows written by the caller can be of any type where the deployment marks
+memories about the user, and the command description adds that the two switches then need the
+context owner or a workspace owner/admin and that sending the stored value
+is a no-op.
+
+`context search-config --llm-selector / --no-llm-selector` are deprecated
+from memory-cloud v0.191.0, which no longer runs the recall LLM selector
+(memory-cloud#3077, #162). Their help and the command description say so,
+the description no longer says the selector is gated by plan, and the
+Python CLI 0.44.0's `--no-llm-selector` example is dropped; the page is
+fixed in the exception fixture. Given, either flag is still sent and the
+command prints a deprecation note on stderr, which the Python CLI 0.44.0
+does not.
 
 `recall --order [relevance|date]` (memory-cloud v0.182.0, #3004) is the
 Python CLI's option of the same name, also newer than the oracle; its help

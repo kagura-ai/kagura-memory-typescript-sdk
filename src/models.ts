@@ -77,8 +77,22 @@ export interface ServerFeatures {
    * The recall LLM selector is a plan feature with a per-plan context cap
    * (`LLM_SELECTOR_REQUIRE_PLAN`; memory-cloud v0.115.0+, #2144; off by
    * default). @default false
+   *
+   * @deprecated No effect from memory-cloud 0.191.0 (memory-cloud#3077):
+   * recall no longer runs the selector, the plan gate is gone and the flag
+   * is always `false`. A later server release removes it.
    */
   llm_selector_require_plan?: boolean;
+  /**
+   * The deployment gates the user-fact mark by plan
+   * (`USER_FACT_MARK_REQUIRE_PLAN`; memory-cloud v0.190.0+, #3076; off by
+   * default): where the mark runs, only workspaces whose plan has it are
+   * judged, and nothing is refused. `true` does not say that the mark runs
+   * at all (with the mark off every context reports `"off"`); a context's
+   * {@link SearchConfig.user_fact_mark_state} says whether it runs there.
+   * @default false
+   */
+  user_fact_mark_require_plan?: boolean;
   [key: string]: boolean | undefined;
 }
 
@@ -196,10 +210,13 @@ export interface UsageInfo {
  * than the field, or a surface that does not send it. At memory-cloud
  * v0.142.0 `getContextInfo` sends `llm_selector_enabled` /
  * `llm_selector_effective` only; `updateSearchConfig` returns both
- * `*_enabled` / `*_effective` pairs in its `config`. From memory-cloud
+ * `*_enabled` / `*_effective` pairs in its `config`. The `llm_selector_*`
+ * fields are deprecated: from memory-cloud v0.191.0 (#3077) the selector
+ * no longer runs, they keep fixed values, and a later server release
+ * removes them; a reply without them reads too. From memory-cloud
  * v0.178.0 (#2980) both replies also carry `fusion` and `fusion_effective`,
- * and from v0.184.0 (#3014) `user_facts_lane` (each absent from an older
- * server).
+ * from v0.184.0 (#3014) `user_facts_lane` and from v0.190.0 (#3076)
+ * `user_fact_mark_state` (each absent from an older server).
  */
 export interface SearchConfig {
   /** @default 0.6 */
@@ -257,20 +274,53 @@ export interface SearchConfig {
   /** Where content goes with chunks on: `openai` or `self_hosted` (v0.112.0+). */
   embedding_provider?: string | null;
   /**
-   * The stored recall LLM-selector opt-in (v0.115.0+, #2144): an MCP
-   * `recall` may send the context's summaries and attached content to the
-   * deployment's judge model.
+   * The stored recall LLM-selector opt-in (v0.115.0+, #2144): before
+   * memory-cloud v0.191.0 an MCP `recall` could send the context's
+   * summaries and attached content to the deployment's judge model. From
+   * v0.191.0 the stored value is still reported and has no effect.
+   *
+   * @deprecated No effect from memory-cloud 0.191.0 (memory-cloud#3077): the
+   * recall LLM selector no longer runs. A later server release removes it.
    */
   llm_selector_enabled?: boolean | null;
-  /** Whether recall acts on it — the plan, where the deployment gates it (v0.115.0+). */
+  /**
+   * Whether recall acts on it — the plan, where the deployment gates it
+   * (v0.115.0+); always `false` from memory-cloud v0.191.0.
+   *
+   * @deprecated No effect from memory-cloud 0.191.0 (memory-cloud#3077): the
+   * recall LLM selector no longer runs. A later server release removes it.
+   */
   llm_selector_effective?: boolean | null;
-  /** The plan's `max_llm_selector_contexts`; `null` when not gated by plan. */
+  /**
+   * The plan's `max_llm_selector_contexts`; `null` when not gated by plan
+   * (always `null` on REST from memory-cloud v0.191.0).
+   *
+   * @deprecated No effect from memory-cloud 0.191.0 (memory-cloud#3077): the
+   * recall LLM selector no longer runs. A later server release removes it.
+   */
   llm_selector_limit?: number | null;
-  /** Contexts of the workspace with the selector on. */
+  /**
+   * Contexts of the workspace with the selector on (always `0` on REST
+   * from memory-cloud v0.191.0).
+   *
+   * @deprecated No effect from memory-cloud 0.191.0 (memory-cloud#3077): the
+   * recall LLM selector no longer runs. A later server release removes it.
+   */
   llm_selector_in_use?: number | null;
-  /** `plan`, `cap` or `permission`. */
+  /**
+   * `plan`, `cap` or `permission`; from memory-cloud v0.191.0 only
+   * `permission` or `null`.
+   *
+   * @deprecated No effect from memory-cloud 0.191.0 (memory-cloud#3077): the
+   * recall LLM selector no longer runs. A later server release removes it.
+   */
   llm_selector_disabled_reason?: string | null;
-  /** Whether the caller may change it. */
+  /**
+   * Whether the caller may change the stored value.
+   *
+   * @deprecated No effect from memory-cloud 0.191.0 (memory-cloud#3077): the
+   * recall LLM selector no longer runs. A later server release removes it.
+   */
   llm_selector_can_change?: boolean | null;
   /**
    * The stored hybrid fusion choice (memory-cloud v0.178.0+, #2980):
@@ -291,11 +341,31 @@ export interface SearchConfig {
   /**
    * The user facts lane switch (memory-cloud v0.184.0+, #3014; `false` by
    * default): with it on, a recall of this context also returns up to two
-   * `fact` memories about the user under {@link RecallResponse.user_facts}.
-   * Absent from an older server. Sent by `updateSearchConfig`'s `config`
-   * and `getContextInfo`'s `search_config`.
+   * memories about the user under {@link RecallResponse.user_facts}: rows
+   * typed `fact` (whoever wrote them) and, where the deployment marks
+   * memories about the user (memory-cloud v0.189.0+), the caller's own rows
+   * of any type (written by the caller or an account linked to it, never
+   * another member's). Absent from an older server.
+   * Sent by `updateSearchConfig`'s `config` and `getContextInfo`'s
+   * `search_config`.
    */
   user_facts_lane?: boolean | null;
+  /**
+   * Whether the deployment runs the user-fact mark for this context's
+   * workspace (memory-cloud v0.190.0+, #3076), so whether
+   * {@link RecallResponse.user_facts} can hold rows other than `fact`:
+   * `"off"` (the deployment does not run the mark), `"on"` (memories of
+   * this context are judged while `user_facts_lane` is on, subject to the
+   * deployment's daily cap) or `"plan"` (the mark is a plan feature and the
+   * workspace's plan lacks it: the lane returns `fact` memories only and no
+   * memory text goes to the judge model). Typed `string`, so a newer value
+   * passes. Computed by the server, never sent: it does not depend on
+   * `user_facts_lane`. Left out of `updateSearchConfig`'s `config` and
+   * `getContextInfo`'s `search_config` when the server could not determine
+   * it (the REST search config sends `null` then), and absent from an
+   * older server.
+   */
+  user_fact_mark_state?: string | null;
 }
 
 /** Context metadata returned by `get_context_info`. */
@@ -999,6 +1069,15 @@ export interface IndexerStatusResponse {
   resource_id: string;
   state?: IndexerState | null;
   recent_events?: ResourceEventItem[];
+  /**
+   * The resource's events the indexer has not applied yet (memory-cloud
+   * v0.186.0+, memory-cloud#3038): those after `state.last_offset`, or all
+   * of them when `state` is `null`; 0 once the indexer has caught up.
+   * `null` when the server has no resource row for the slug
+   * (`recent_events` is then empty). Absent from an older server, and left
+   * out of the read then, so its reply reads and dumps as before.
+   */
+  pending_events?: number | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -1070,6 +1149,16 @@ export interface SleepReport {
    * for forward compatibility.
    */
   source?: string | null;
+  /**
+   * The phases of the run its budget limited, in run order, each mapped to
+   * `"skipped"` (not run, the budget was used up at entry) or `"cut"`
+   * (stopped with work left) (memory-cloud v0.186.0+, memory-cloud#3019);
+   * `{}` when none was. The server derives it when the report is read, so
+   * a report written before v0.186.0 carries it too. Values are typed
+   * `string`, so a newer one passes. Absent from an older server, and then
+   * left out of the CLI's model dump, so its reply prints as before.
+   */
+  budget_limited_phases?: Record<string, string> | null;
 }
 
 /**
@@ -1199,6 +1288,29 @@ export interface RollbackSummary {
    * rollback` prints reads an absent key as 0.
    */
   related_indexes_reverted?: number;
+  /**
+   * `apply_supersede` actions undone (memory-cloud v0.188.0+,
+   * memory-cloud#3020): a link Sleep wrote from a verified supersede
+   * suggestion (the deployment switch `sleep_supersede_apply_enabled`, off
+   * by default) removed, or the edge it retyped put back. The server sends
+   * this key and the two below only for a run with such actions, so read
+   * each as `?? 0`; `kagura-memory sleep rollback` prints them only when
+   * sent, so an older server's summary prints as before.
+   */
+  supersede_links_reversed?: number;
+  /**
+   * `apply_supersede` links left standing: changed since by a person or
+   * another writer, or deleted with a later merge's loser (memory-cloud
+   * v0.188.0+). Not errors. Sent only when used, as
+   * `supersede_links_reversed`.
+   */
+  supersede_links_kept?: number;
+  /**
+   * Supersede suggestions put back on their memory after the link was
+   * removed (memory-cloud v0.188.0+). Sent only when used, as
+   * `supersede_links_reversed`.
+   */
+  supersede_candidates_restored?: number;
   /** One entry per action that could not be reversed. */
   errors?: string[];
 }
@@ -1438,6 +1550,10 @@ export interface SupersedeAcceptance {
  * `applied: false` carries only `reason` (`timeout`, `provider_error`,
  * `invalid_answer`, `daily_cap`, `too_large`, `no_provider`,
  * `counter_unavailable`, `inactive`), and the page is the unselected one.
+ *
+ * @deprecated No effect from memory-cloud 0.191.0 (memory-cloud#3077): the
+ * selector no longer runs and a recall reply never carries `selector`. An
+ * older server's reply still reads.
  */
 export interface RecallSelector {
   applied: boolean;
@@ -1463,7 +1579,8 @@ export interface RecallSelector {
  *   (v0.113.0+).
  * - Both: `content` on the top `full` rows (v0.114.0+, up to 1,500
  *   characters; `content_truncated` / `content_next_offset` when cut,
- *   `spans` when the LLM selector cut it to passages, v0.115.0+),
+ *   `spans` when the LLM selector cut it to passages, v0.115.0 to
+ *   v0.190.x),
  *   `observed_at` (v0.127.0+), `superseded_by`, `contradicts`,
  *   `supersede_candidate` and `folded` (v0.114.0+).
  * - `order: "date"` only (v0.182.0+, #3004): `date` and `date_source`,
@@ -1498,6 +1615,10 @@ export interface RecallResult {
   /**
    * Verbatim passages the LLM selector kept (v0.115.0+, #2144): character
    * offsets into the stored content, `end` exclusive.
+   *
+   * @deprecated No effect from memory-cloud 0.191.0 (memory-cloud#3077): the
+   * selector no longer runs and no row carries `spans`. An older server's
+   * reply still reads.
    */
   spans?: Array<{ start: number; end: number }>;
   type: string;
@@ -1554,11 +1675,16 @@ export interface RecallResponse {
   order?: "date";
   /**
    * The context's user facts lane (memory-cloud v0.184.0+, #3014): up to
-   * two `fact` memories about the user that matter for an answer but rank
-   * low for the question, in the {@link RecallResult} shape (with their
-   * dates; `content` under the rule `full` sets for `results`, though the
-   * server drops it from these rows too when the reply would not otherwise
-   * fit `maxChars`, which `full_applied` does not report). Never also in
+   * two memories about the user that matter for an answer but rank low for
+   * the question. They are rows typed `fact` (whoever wrote them) and,
+   * where the deployment marks memories about the user (memory-cloud
+   * v0.189.0+), the caller's own rows of any `type` (written by the caller
+   * or an account linked to it; another member's marked `note` never
+   * appears here), so do not assume `type === "fact"`. In the
+   * {@link RecallResult} shape (with their dates; `content` under the rule
+   * `full` sets for `results`, though the server drops it from these rows too when the
+   * reply would not otherwise fit `maxChars`, which `full_applied` does not
+   * report). Never also in
    * `results`, and not counted in `count`. Present — possibly empty — when
    * the lane ran; absent (never `null`) when it did not: the context's
    * `user_facts_lane` is off, the call filters by `type`, uses
@@ -1566,7 +1692,13 @@ export interface RecallResponse {
    * failed, or the server predates it.
    */
   user_facts?: RecallResult[];
-  /** The LLM selector's report (v0.115.0+). */
+  /**
+   * The LLM selector's report (v0.115.0+).
+   *
+   * @deprecated No effect from memory-cloud 0.191.0 (memory-cloud#3077): the
+   * selector no longer runs and a reply never carries it. An older server's
+   * reply still reads.
+   */
   selector?: RecallSelector;
   /** Rows that kept their content after `maxChars` took some (v0.114.0+). */
   full_applied?: number;
