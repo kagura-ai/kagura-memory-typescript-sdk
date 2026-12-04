@@ -726,7 +726,11 @@ const TIER_QUOTA_TYPES = new Set([
   "resource_tokens",
   "connectors",
   "content_chunk_contexts",
+  // Not sent by memory-cloud since v0.191.0 (#3077); kept for older servers.
   "llm_selector_contexts",
+  // The stored conversation turn pool (memory-cloud v0.193.0+, #3091).
+  "turn_memories",
+  "turns_per_day",
   "embedding_spend_daily",
   "embedding_spend_monthly",
   "api_mcp_daily",

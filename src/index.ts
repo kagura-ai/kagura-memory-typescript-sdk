@@ -68,6 +68,7 @@ export {
   KaguraRateLimitError,
   KaguraResponseError,
   KaguraServiceUnavailableError,
+  KaguraStoreTurnsNoticeError,
   KaguraVersionConflictError,
   KaguraContextNotInAccessListError,
   KaguraCryptoError,

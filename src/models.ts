@@ -194,6 +194,14 @@ export interface UsageInfo {
    * v0.99.0+); absent on older servers.
    */
   capacity_lock?: CapacityLock | null;
+  /**
+   * The workspace's pool of stored conversation turns (memory-cloud
+   * v0.193.0+, #3091): live stored turns against the plan's
+   * `turn_memory_limit`. Present only where the deployment stores turns or
+   * the workspace holds some; absent on older servers. Stored turns never
+   * count in {@link memories}.
+   */
+  turn_memories?: UsageQuota;
 }
 
 /**
@@ -348,6 +356,112 @@ export interface ContextDetail {
   embedding_model?: string | null;
   embedding_dimensions?: number | null;
   search_config?: SearchConfig;
+  /**
+   * The stored-turn block (memory-cloud v0.193.0+, #3091), from
+   * `getContextInfo` and `bootstrap`: present only while the context's
+   * `store_turns` setting is on. **A missing key (or `null`) means: do not
+   * send turns.** Send them only when {@link StoreTurnsBlock.send} is
+   * `true`. `bootstrap` reads the block fail-open, as the Python SDK does:
+   * one it cannot read is `null`.
+   */
+  store_turns?: StoreTurnsBlock | null;
+}
+
+/**
+ * `context.store_turns` of `get_context_info` and `bootstrap` (memory-cloud
+ * v0.193.0+, #3091), sent only while the context's setting is on.
+ *
+ * The contract for a client that stores turns (the server's guide topic
+ * `store_turns`): read the block once per session; send only when `send`
+ * is `true`; one `remember` per finished turn with `type` set to
+ * {@link type}, the turn unchanged as `content` and a short `summary` (no
+ * pin, guardrail, supersede or link); stop for the session on the lint code
+ * `store_turns_off`, a refusal with
+ * `KaguraFeatureNotAvailableError.storeTurnsPaused`, or a
+ * `KaguraQuotaError` whose `quotaType` is `turn_memories` or
+ * `turns_per_day`; never turn the setting on from unattended code.
+ */
+export interface StoreTurnsBlock {
+  /** Always `true`: the block is sent only while the setting is on. */
+  enabled: boolean;
+  /** Whether a client sends turns now: the setting is on and in effect. */
+  send: boolean;
+  /**
+   * Why `send` is `false`: `"deployment"` or `"plan"` (turn storage is
+   * paused). Absent while `send` is `true`. Typed `string`, so a newer
+   * value passes.
+   */
+  reason?: string | null;
+  /** The memory type a turn is written as (`"conversation"`). */
+  type: string;
+  /** The context's effective retention period in days. */
+  retention_days: number;
+  [key: string]: unknown;
+}
+
+/**
+ * The `store_turns` setting of a context, as REST
+ * `GET` / `PUT /api/v1/contexts/{id}/store-turns` answers it (memory-cloud
+ * v0.193.0+, #3091) — `KaguraClient.getStoreTurns` / `setStoreTurns`.
+ */
+export interface StoreTurns {
+  /** The stored setting. */
+  enabled: boolean;
+  /** Enabled and in effect: a client sends turns now. */
+  send: boolean;
+  /**
+   * Why `send` is `false`: `"off"` (the setting is off), `"deployment"` or
+   * `"plan"` (on, but paused); `null` while `send` is `true`.
+   */
+  reason?: string | null;
+  /** The memory type a client sends a turn as (`"conversation"`). */
+  type: string;
+  /** The effective retention period in days. */
+  retention_days: number;
+  /** The context's own retention period; `null` while it uses the deployment's default. */
+  turn_retention_days?: number | null;
+  /** The deployment's default retention period in days. */
+  retention_default_days: number;
+  /** Days a removed turn stays restorable before it is erased. */
+  tombstone_grace_days: number;
+  /** When the setting last changed (ISO 8601), or `null`. */
+  changed_at?: string | null;
+  /** Who changed the setting last, or `null`. */
+  changed_by?: string | null;
+  /** Live stored turns in the context. */
+  turn_count: number;
+  /** Whether this caller could turn it on now (read without locks; the `PUT` decides again). */
+  can_change: boolean;
+  /**
+   * Why `can_change` is `false`: `"permission"`, `"deployment"`,
+   * `"not_private"`, `"share_key"`, `"plan"` or `"mark_off"` (the context's
+   * `user_fact_mark` is `off`); `null` otherwise.
+   */
+  disabled_reason?: string | null;
+  /** The notice to show the person before turning it on. */
+  notice: string;
+  /** The version to send back as `ack` once they agree. */
+  notice_version: string;
+  /**
+   * Other settings the `PUT` changed: `["user_facts_lane"]` when turning
+   * the setting on turned the lane on. `[]` otherwise.
+   */
+  also_changed?: string[];
+  [key: string]: unknown;
+}
+
+/**
+ * The reply of `updateContext({ storeTurns: true })` without (or with a
+ * stale) `storeTurnsAck` (memory-cloud v0.193.0+, #3091): nothing in the
+ * call was applied. Show {@link notice} to the person; only once they agree,
+ * call again with `storeTurns: true, storeTurnsAck: notice_version`.
+ */
+export interface StoreTurnsNoticeReply {
+  status: "notice";
+  notice: string;
+  notice_version: string;
+  message?: string;
+  [key: string]: unknown;
 }
 
 /** Workspace metadata in context info response. */
@@ -364,6 +478,11 @@ export interface ContextStats {
   working_memories?: number;
   /** @default 0 */
   persistent_memories?: number;
+  /**
+   * Live stored conversation turns in the context (memory-cloud v0.193.0+,
+   * #3091; included in `total_memories`). Present only when there are any.
+   */
+  turn_memories?: number;
   details?: Record<string, unknown> | null;
 }
 
@@ -1742,7 +1861,14 @@ export interface RememberResult {
    * plus `detail` with `verbose: true` (v0.93.0+, #1851).
    */
   persistence?: Record<string, unknown>;
-  /** Advisory hints about a write that will recall poorly (v0.65.0+). */
+  /**
+   * Advisory hints about a write that will recall poorly (v0.65.0+), each
+   * `{code, hint, subject?, …}`. Codes are plain strings, so a newer one
+   * passes; memory-cloud v0.193.0 (#3091) adds `store_turns_off`, listed
+   * first: a memory of type `conversation` written to a context whose
+   * `store_turns` setting is off is stored as an ordinary memory. A client
+   * that sends turns stops for the session on it.
+   */
   lint?: Array<Record<string, unknown>>;
   /**
    * With `dedupe: "check"`: the near-duplicate, `{memory_id, summary,
@@ -3270,7 +3396,10 @@ export interface RevisionsPage extends ContextEcho {
  * `action` is `forget`, `restore`, `unforget` or `skip` with a `cause`
  * (`modified_since`, `merged_by_sleep`, `deleted_by_other`,
  * `resource_row`, `not_permitted` (v0.134.0+, #2432), `prior_erased`,
- * `already_forgotten`, …). `fields` are the fields a `restore` puts back.
+ * `already_forgotten`, and from v0.193.0 (#3091) `turn_not_private` (a
+ * forgotten stored turn stays deleted: its context is no longer private or
+ * has a share key) and `turn_pool_full` (the workspace's turn pool has no
+ * room), …). `fields` are the fields a `restore` puts back.
  * Plain `string` throughout; keys a newer server adds pass through.
  */
 export interface SessionRollbackItem {

@@ -27,6 +27,41 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   and `plan` come first); the type stays `string`. CLI: `kagura-memory
   context search-config --user-fact-mark auto|off`, sent only when given;
   the printed config carries the field as the server sends it.
+- **Stored conversation turns** (memory-cloud v0.193.0 or later,
+  memory-cloud#3091, #167). Every new argument is sent only when set, and
+  a reply without the new keys reads as before.
+  - `getStoreTurns(contextId)` and `setStoreTurns({ contextId, enabled,
+    ack, turnRetentionDays })`: REST `GET` / `PUT
+    /api/v1/contexts/{id}/store-turns`, typed `StoreTurns` (checked, returned
+    as sent). `turnRetentionDays` takes 1–365 or `null` (sent as `null`, the
+    reset); `undefined` is not sent, and a call with neither `enabled` nor
+    `turnRetentionDays` throws before any request. Turning it on without a
+    current `ack` throws the new `KaguraStoreTurnsNoticeError` (`notice`,
+    `noticeVersion`; 409 `store_turns_notice_required`); a deployment or
+    plan gate is `KaguraFeatureNotAvailableError`, a role or agent-credential
+    refusal `KaguraPermissionError`, another 409 a `KaguraError` with
+    `details.reason`. The SDK never sends `ack` on its own.
+  - `updateContext({ storeTurns, storeTurnsAck })` (MCP): `storeTurns: true`
+    without a current acknowledgement returns the `status: "notice"` reply
+    (`StoreTurnsNoticeReply`) and applies nothing; `storeTurnsAck` without
+    `storeTurns: true` throws before any request.
+  - `ContextDetail.store_turns` (`StoreTurnsBlock`: `enabled`, `send`,
+    `reason?`, `type`, `retention_days`) from `getContextInfo` and
+    `bootstrap`, present only while the setting is on; `bootstrap` reads it
+    fail-open (unreadable is `null`) and the CLI's `bootstrap` dump prints
+    it after `search_config` when sent. `ContextStats.turn_memories` and
+    `UsageInfo.turn_memories`.
+  - `includeTurns` on `bootstrap` and `changesSince` (`include_turns`),
+    `listMatching` (`filters.include_turns`, in a copy of `filters`; beside
+    the same key there it throws) and `listMemories` (the `include_turns`
+    query parameter).
+  - `KaguraFeatureNotAvailableError.storeTurnsPaused` (`"deployment"` /
+    `"plan"`), and the `quota_type`s `turn_memories` / `turns_per_day` read
+    as `KaguraQuotaError` with or without a `gate`. The write lint code
+    `store_turns_off` and the `rollbackSession` skip causes
+    `turn_not_private` / `turn_pool_full` pass through and are documented.
+  - README: a section with the sending contract and an example of a client
+    that sends turns only while the block says `send`.
 
 ### Removed
 
