@@ -6,6 +6,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-04
+
+Catches up with memory-cloud 0.192.0 – 0.193.0 (the removal of the recall
+LLM selector switch, the per-context user-fact mark setting and stored
+conversation turns), matching the Python SDK 0.53.0 (#162, #166, #167).
+
 ### Added
 
 - `updateSearchConfig({ userFactMark })` (memory-cloud v0.193.0 or later,
@@ -3841,7 +3847,8 @@ Initial release — a TypeScript port of the
 - Dual ESM + CJS builds with bundled `.d.ts`; zero runtime dependencies;
   Node.js >= 18.
 
-[Unreleased]: https://github.com/kagura-ai/kagura-memory-typescript-sdk/compare/v0.23.0...HEAD
+[Unreleased]: https://github.com/kagura-ai/kagura-memory-typescript-sdk/compare/v0.24.0...HEAD
+[0.24.0]: https://github.com/kagura-ai/kagura-memory-typescript-sdk/compare/v0.23.0...v0.24.0
 [0.23.0]: https://github.com/kagura-ai/kagura-memory-typescript-sdk/compare/v0.22.0...v0.23.0
 [0.22.0]: https://github.com/kagura-ai/kagura-memory-typescript-sdk/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/kagura-ai/kagura-memory-typescript-sdk/compare/v0.20.0...v0.21.0
