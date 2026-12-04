@@ -32,6 +32,7 @@ export type {
   RollbackSessionOptions,
   RoutingMode,
   SearchMode,
+  SetStoreTurnsOptions,
   SetupResourceOptions,
   SourceType,
   ToolResult,

@@ -31,7 +31,11 @@ import {
   KaguraResponseError,
   KaguraStoreTurnsNoticeError,
 } from "../src/errors.js";
-import type { StoreTurnsBlock, StoreTurnsNoticeReply } from "../src/index.js";
+import type {
+  SetStoreTurnsOptions,
+  StoreTurnsBlock,
+  StoreTurnsNoticeReply,
+} from "../src/index.js";
 import { BOOTSTRAP_RESPONSE, readModel } from "../src/pyModels.js";
 import { FakeServer, makeClient } from "./fakeServer.js";
 
@@ -117,11 +121,9 @@ describe("getStoreTurns / setStoreTurns (REST)", () => {
       also_changed: ["user_facts_lane"],
     };
     const client = makeClient(server);
-    const on = await client.setStoreTurns({
-      contextId: CTX,
-      enabled: true,
-      ack: "1",
-    });
+    // The options type is reachable from the package entry point.
+    const turnOn: SetStoreTurnsOptions = { contextId: CTX, enabled: true, ack: "1" };
+    const on = await client.setStoreTurns(turnOn);
     expect(on.also_changed).toEqual(["user_facts_lane"]);
     await client.setStoreTurns({ contextId: CTX, turnRetentionDays: null });
     await client.setStoreTurns({
@@ -681,4 +683,5 @@ describe("the documented sending contract (README, Stored conversation turns)", 
       summary: "What is due today?",
     });
   });
+
 });
