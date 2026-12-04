@@ -6,6 +6,28 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `updateSearchConfig({ userFactMark })` (memory-cloud v0.193.0 or later,
+  memory-cloud#3095, #166): the context's user-fact mark setting, `"auto"`
+  (the server's default, the behaviour before the setting) or `"off"` (no
+  memory of the context is sent to the judge model for the mark, and the
+  user facts lane returns `fact` memories only; marks already stored are
+  kept and not read). Sent as `user_fact_mark` only when set; a server
+  before v0.193.0 refuses the argument with `invalid_argument`. Changing it
+  takes the context owner or a workspace owner/admin in every deployment
+  (`KaguraPermissionError` with `requiredRole` `"owner"`), sending the
+  stored value is a no-op, and one call can turn the lane on with the mark
+  off (`userFactsLane: true, userFactMark: "off"`).
+  `SearchConfig.user_fact_mark` reads it back from `updateSearchConfig`'s
+  `config` and `getContextInfo`'s `search_config`, a plain string left out
+  of the model dump when an older server does not send it.
+  `SearchConfig.user_fact_mark_state` documents its fourth value,
+  `context_off` (the mark is available and this context has it off; `off`
+  and `plan` come first); the type stays `string`. CLI: `kagura-memory
+  context search-config --user-fact-mark auto|off`, sent only when given;
+  the printed config carries the field as the server sends it.
+
 ### Removed
 
 - **The recall LLM selector switch** (memory-cloud v0.192.0,

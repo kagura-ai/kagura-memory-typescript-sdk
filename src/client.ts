@@ -1034,6 +1034,26 @@ export interface UpdateSearchConfigOptions {
    * from v0.82.0 that predates it refuses it with `invalid_argument`.
    */
   userFactsLane?: boolean;
+  /**
+   * The user-fact mark of this context (memory-cloud v0.193.0+, #3095):
+   * `"auto"` (the server's default) or `"off"`. `"auto"` is the behaviour
+   * before the setting: the mark runs while `user_facts_lane` is on, where
+   * the deployment runs it and, where it is a plan feature, the plan
+   * includes it. `"off"`: no memory of the context is sent to the judge
+   * model for the mark, and the user facts lane returns `fact` memories
+   * only; marks already stored are kept and not read, so `"auto"` again
+   * needs no second judgement for them. Changing it takes the context
+   * owner or a workspace owner/admin in every deployment state
+   * ({@link KaguraPermissionError} with `requiredRole` `"owner"` for an
+   * editor); sending the stored value is a no-op. It is accepted while the
+   * lane is off, and one call can turn the lane on with `"off"`
+   * (`userFactsLane: true, userFactMark: "off"`), so nothing is judged in
+   * between. `config.user_fact_mark` echoes it. Sent only when set, as
+   * given: the server refuses another value with `invalid_search_config`,
+   * and a server before v0.193.0 (from v0.82.0) refuses the argument with
+   * `invalid_argument`, changing nothing.
+   */
+  userFactMark?: "auto" | "off";
 }
 
 export interface RecordMeasurementOptions {
@@ -4916,10 +4936,11 @@ export class KaguraClient {
   /**
    * Update a context's search configuration: hybrid weights, reranker,
    * reinforce re-rank, query routing, content chunks (v0.110.0+), fusion
-   * (v0.178.0+) and the user facts lane (v0.184.0+). Weights must sum to
-   * 1.0 (±0.01). The weights, `fetchFactor` and the reranker settings need
-   * context editor or above; `contentChunksEnabled` needs the context
-   * owner or a workspace owner/admin, and so does `userFactsLane` while the
+   * (v0.178.0+), the user facts lane (v0.184.0+) and the user-fact mark
+   * setting (v0.193.0+). Weights must sum to 1.0 (±0.01). The weights,
+   * `fetchFactor` and the reranker settings need context editor or above;
+   * `contentChunksEnabled` and `userFactMark` need the context owner or a
+   * workspace owner/admin, and so does `userFactsLane` while the
    * deployment marks memories about the user (v0.189.0+). Omitted fields
    * keep their current values. Read the stored `*_enabled` flag in
    * `config`, never the `*_effective` one, before writing it back: echoing
@@ -4939,16 +4960,17 @@ export class KaguraClient {
    *
    * @throws KaguraPermissionError when the caller may not write to the
    *   context (`requiredRole` is `null`), or may not change
-   *   `contentChunksEnabled`, or `userFactsLane`
-   *   while the deployment marks memories about the user (memory-cloud
-   *   v0.189.0+) (`requiredRole` `"owner"`).
+   *   `contentChunksEnabled` or `userFactMark` (memory-cloud v0.193.0+),
+   *   or `userFactsLane` while the deployment marks memories about the
+   *   user (v0.189.0+) (`requiredRole` `"owner"`).
    * @throws KaguraNotFoundError when the context does not exist or the
    *   caller cannot reach it (`context_not_found`, memory-cloud v0.126.0+;
    *   older servers answered `permission_denied`).
    * @throws KaguraError with `code` `"invalid_search_config"` for a value
    *   the server refuses (weights that do not sum to 1.0, an unknown
-   *   `fusion`), or `"invalid_argument"` for `fusion` on a server from
-   *   v0.82.0 to v0.177.x (one before v0.82.0 ignores it).
+   *   `fusion` or `userFactMark`), or `"invalid_argument"` for `fusion` on
+   *   a server from v0.82.0 to v0.177.x and for `userFactMark` on one from
+   *   v0.82.0 to v0.192.x (one before v0.82.0 ignores both).
    */
   async updateSearchConfig(
     options: UpdateSearchConfigOptions,
@@ -4992,6 +5014,9 @@ export class KaguraClient {
     }
     if (isSet(options.userFactsLane)) {
       args.user_facts_lane = options.userFactsLane;
+    }
+    if (isSet(options.userFactMark)) {
+      args.user_fact_mark = options.userFactMark;
     }
     const result = await this.callToolChecked("update_search_config", args);
     return result as ToolResult & { config: SearchConfig };

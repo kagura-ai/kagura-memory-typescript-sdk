@@ -300,16 +300,33 @@ export interface SearchConfig {
    */
   user_facts_lane?: boolean | null;
   /**
+   * The context's user-fact mark setting (memory-cloud v0.193.0+, #3095):
+   * `"auto"` (the default, also for a context that never set it: the mark
+   * runs while `user_facts_lane` is on, where the deployment runs it) or
+   * `"off"` (no memory of the context goes to the judge model for the
+   * mark, and the lane returns `fact` memories only). Set with
+   * `updateSearchConfig({ userFactMark })`. Typed `string`, so a newer
+   * value passes; absent from an older server. Sent by
+   * `updateSearchConfig`'s `config` and `getContextInfo`'s
+   * `search_config`.
+   */
+  user_fact_mark?: string | null;
+  /**
    * Whether the deployment runs the user-fact mark for this context's
    * workspace (memory-cloud v0.190.0+, #3076), so whether
    * {@link RecallResponse.user_facts} can hold rows other than `fact`:
    * `"off"` (the deployment does not run the mark), `"on"` (memories of
    * this context are judged while `user_facts_lane` is on, subject to the
-   * deployment's daily cap) or `"plan"` (the mark is a plan feature and the
+   * deployment's daily cap), `"plan"` (the mark is a plan feature and the
    * workspace's plan lacks it: the lane returns `fact` memories only and no
-   * memory text goes to the judge model). Typed `string`, so a newer value
-   * passes. Computed by the server, never sent: it does not depend on
-   * `user_facts_lane`. Left out of `updateSearchConfig`'s `config` and
+   * memory text goes to the judge model) or, from v0.193.0 (#3095),
+   * `"context_off"` (the mark is available for the workspace and this
+   * context's {@link user_fact_mark} is `"off"`: likewise `fact` only and
+   * nothing judged). `"off"` and `"plan"` come first: a context set to
+   * `"off"` reports them where they apply. Typed `string`, so a newer value
+   * passes; a client that matches it exhaustively should accept
+   * `"context_off"`. Computed by the server, never sent: it does not
+   * depend on `user_facts_lane`. Left out of `updateSearchConfig`'s `config` and
    * `getContextInfo`'s `search_config` when the server could not determine
    * it (the REST search config sends `null` then), and absent from an
    * older server.

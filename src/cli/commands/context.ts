@@ -335,6 +335,17 @@ const FUSION: FlagSpec = {
     "weighted (documents; raise --semantic) (server v0.178.0+)",
 };
 
+const USER_FACT_MARK_CHOICES = ["auto", "off"] as const;
+const USER_FACT_MARK: FlagSpec = {
+  name: "user-fact-mark",
+  type: "value",
+  metavar: `[${USER_FACT_MARK_CHOICES.join("|")}]`,
+  help:
+    "off: send none of this context's memories to the judge model of the user-fact mark " +
+    "(the user facts lane returns 'fact' rows only); auto (default): the mark runs while " +
+    "the lane is on. Context owner or workspace owner/admin only (server v0.193.0+)",
+};
+
 const searchConfig: Command = {
   summary: "Update search configuration for a context.",
   args: "CONTEXT_ID",
@@ -342,10 +353,13 @@ const searchConfig: Command = {
     "  Weights must sum to 1.0. The weights and reranker settings need context\n" +
     "  editor access; --content-chunks needs the context owner or a workspace\n" +
     "  owner/admin, and where the deployment gates it by plan, the plan's feature\n" +
-    "  and a free slot. While the deployment marks memories about the user\n" +
-    "  (server v0.189.0+), --user-facts-lane and --no-user-facts-lane need the\n" +
-    "  context owner or a workspace owner/admin; sending the stored value is a\n" +
-    "  no-op.\n\n" +
+    "  and a free slot.\n\n" +
+    "  --user-facts-lane and --no-user-facts-lane need the context owner or a\n" +
+    "  workspace owner/admin while the deployment marks memories about the user\n" +
+    "  (server v0.189.0+); sending the stored value is a no-op.\n\n" +
+    "  --user-fact-mark needs the context owner or a workspace owner/admin in\n" +
+    "  every deployment (server v0.193.0+). Give it with --user-facts-lane to\n" +
+    "  turn the lane on with the mark off.\n\n" +
     examples(
       "context search-config CTX_UUID --semantic 0.5 --bm25 0.5",
       "context search-config CTX_UUID --rerank --reranker voyage",
@@ -353,6 +367,7 @@ const searchConfig: Command = {
       "context search-config CTX_UUID --content-chunks",
       "context search-config CTX_UUID --fusion rrf",
       "context search-config CTX_UUID --user-facts-lane",
+      "context search-config CTX_UUID --user-facts-lane --user-fact-mark off",
     ),
   spec: {
     flags: [
@@ -386,6 +401,7 @@ const searchConfig: Command = {
           "deployment marks them (server v0.184.0+; any type v0.189.0+)",
       },
       { name: "no-user-facts-lane", type: "switch", help: "Turn the user facts lane off" },
+      USER_FACT_MARK,
     ],
   },
   run: async (deps, args) => {
@@ -418,6 +434,11 @@ const searchConfig: Command = {
 
     const rawFusion = args.values.fusion;
     const fusion = rawFusion === undefined ? undefined : parseChoice(FUSION, rawFusion, FUSION_CHOICES);
+    const rawUserFactMark = args.values["user-fact-mark"];
+    const userFactMark =
+      rawUserFactMark === undefined
+        ? undefined
+        : parseChoice(USER_FACT_MARK, rawUserFactMark, USER_FACT_MARK_CHOICES);
 
     const patch = {
       ...(semanticWeight !== undefined ? { semanticWeight } : {}),
@@ -429,6 +450,7 @@ const searchConfig: Command = {
       ...(contentChunksEnabled !== undefined ? { contentChunksEnabled } : {}),
       ...(fusion !== undefined ? { fusion } : {}),
       ...(userFactsLane !== undefined ? { userFactsLane } : {}),
+      ...(userFactMark !== undefined ? { userFactMark } : {}),
     };
     if (Object.keys(patch).length === 0) {
       throw new CliError("At least one option is required");

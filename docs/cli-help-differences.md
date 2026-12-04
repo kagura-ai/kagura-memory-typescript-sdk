@@ -26,7 +26,7 @@ The audit test also checks that no registered command escapes this comparison.
 | `auth status` | Usage/description wording. |
 | `auth token` | Usage/description wording. |
 | `context list` | Usage/description wording; option text, metavar, default wording, or switch grouping: `--workspace-id TEXT` (#154). |
-| `context search-config` | Usage/description wording; option text, metavar, default wording, or switch grouping: `--fusion [auto\|rrf\|weighted]` (#154), `--user-facts-lane`, `--no-user-facts-lane` (memory-cloud#3014), `--rerank`, `--no-rerank`, `--content-chunks`, `--no-content-chunks`, `--rerank / --no-rerank`, `--content-chunks / --no-content-chunks`; `--llm-selector / --no-llm-selector` removed (memory-cloud#3077, #162). |
+| `context search-config` | Usage/description wording; option text, metavar, default wording, or switch grouping: `--fusion [auto\|rrf\|weighted]` (#154), `--user-facts-lane`, `--no-user-facts-lane` (memory-cloud#3014), `--user-fact-mark [auto\|off]` (memory-cloud#3095, #166), `--rerank`, `--no-rerank`, `--content-chunks`, `--no-content-chunks`, `--rerank / --no-rerank`, `--content-chunks / --no-content-chunks`; `--llm-selector / --no-llm-selector` removed (memory-cloud#3077, #162). |
 | `context update` | option text, metavar, default wording, or switch grouping: `--lock`, `--unlock`, `--lock / --unlock`. |
 | `edge create` | Usage/description wording; option text, metavar, default wording, or switch grouping: `--type TEXT`, `--weight FLOAT`, `--confidence FLOAT`. |
 | `edge list` | option text, metavar, default wording, or switch grouping: `--min-weight FLOAT`. |
@@ -91,6 +91,13 @@ rows written by the caller can be of any type where the deployment marks
 memories about the user, and the command description adds that the two switches then need the
 context owner or a workspace owner/admin and that sending the stored value
 is a no-op.
+
+`context search-config --user-fact-mark [auto|off]` (memory-cloud v0.193.0,
+#3095, #166) sets the context's user-fact mark; it is newer than the oracle,
+and its help, the description paragraph about it and the
+`--user-facts-lane --user-fact-mark off` example are fixed in the exception
+fixture. The description now gives the `--user-facts-lane` owner rule a
+paragraph of its own.
 
 `context search-config --llm-selector / --no-llm-selector` are removed
 (memory-cloud v0.192.0 removed the recall LLM selector, memory-cloud#3077,

@@ -994,6 +994,9 @@ export const SEARCH_CONFIG: Model = {
     whenSent("fusion_effective", nullable("str")),
     // memory-cloud v0.184.0 (#3014); left out when absent, as the fusion pair.
     whenSent("user_facts_lane", nullable("bool")),
+    // memory-cloud v0.193.0 (#3095): a plain string, left out when absent,
+    // as the lane switch; the server sends it right after the lane.
+    whenSent("user_fact_mark", nullable("str")),
     // memory-cloud v0.190.0 (#3076): computed by the server, a plain string
     // so a newer value passes; the MCP replies leave it out when it could
     // not be determined, and so does the read.

@@ -92,6 +92,8 @@ const PYTHON_EXAMPLES: ReadonlyArray<readonly [string, readonly string[]]> = [
     "    kagura-memory context search-config CTX_UUID --fusion rrf",
     // The user facts lane switch (memory-cloud v0.184.0, #3014).
     "    kagura-memory context search-config CTX_UUID --user-facts-lane",
+    // The user-fact mark setting (memory-cloud v0.193.0, #3095).
+    "    kagura-memory context search-config CTX_UUID --user-facts-lane --user-fact-mark off",
   ]],
   ["context update", [
     "  Examples:",
