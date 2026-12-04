@@ -1,5 +1,119 @@
 # SDK ↔ memory-cloud Compatibility
 
+## 0.24.0
+
+**Min memory-cloud:** 0.75.0 — checked against memory-cloud up to **0.193.0** (parity target: the Python SDK and CLI 0.44.0, checked up to 0.142.0; the new surface follows the Python SDK 0.53.0).
+
+### What memory-cloud 0.192.0 – 0.193.0 changed for this SDK
+
+The server source and schema fixtures at `v0.191.0` and `v0.193.0` were
+compared with this SDK
+([#162](https://github.com/kagura-ai/kagura-memory-typescript-sdk/issues/162),
+[#166](https://github.com/kagura-ai/kagura-memory-typescript-sdk/issues/166),
+[#167](https://github.com/kagura-ai/kagura-memory-typescript-sdk/issues/167)).
+The OpenAPI snapshot adds two REST operations (`GET` and `PUT
+/api/v1/contexts/{id}/store-turns`) and removes none; it adds the
+`include_turns` query parameter of `GET /api/v1/memory/list`, the schemas
+`StoreTurnsResponse` and `StoreTurnsUpdate`, and these properties:
+`user_fact_mark` on the context search config response, update and export,
+`store_turns` on the context response, `turn_memory_count` and
+`store_turns_available` on the workspace plan info and `turn_memory_limit` /
+`turns_per_day` on its quotas. It removes the schemas `SelectorReport` and
+`SpanRef` and these properties: the six `llm_selector_*` fields of the
+context search config response, `llm_selector_enabled` of its update and
+export, `spans` on the memory response, `selector` on the recall response,
+and `llm_selector` / `max_llm_selector_contexts` on the plan tier rows and
+quota breakdown. The MCP tool schema fixture adds no tool and removes none:
+`update_search_config` drops `llm_selector_enabled` and adds
+`user_fact_mark` (`auto` / `off`), `update_context` adds `store_turns` and
+`store_turns_ack`, and `bootstrap` and `changes_since` add `include_turns`
+(tool descriptions changed). The changes this SDK acts on are covered by
+contract tests with mocked transports; no call was made through this SDK to
+a live server for this release.
+
+Per-surface floor: **0.193.0** `updateSearchConfig({ userFactMark })`,
+`SearchConfig.user_fact_mark` and the `context_off` value of
+`SearchConfig.user_fact_mark_state`; `updateContext({ storeTurns,
+storeTurnsAck })`, `getStoreTurns`, `setStoreTurns`,
+`KaguraStoreTurnsNoticeError`, `ContextDetail.store_turns`
+(`StoreTurnsBlock`), `ContextStats.turn_memories`, `UsageInfo.turn_memories`,
+`KaguraFeatureNotAvailableError.storeTurnsPaused`, the `quota_type`s
+`turn_memories` and `turns_per_day`, and `includeTurns` on `bootstrap`,
+`changesSince`, `listMatching` and `listMemories`. Removed:
+`updateSearchConfig({ llmSelectorEnabled })`, `kagura-memory context
+search-config --llm-selector / --no-llm-selector` and the six
+`SearchConfig.llm_selector_*` fields.
+
+| Server | Change | This SDK |
+|---|---|---|
+| 0.192.0 | the recall LLM selector is removed: `update_search_config` over MCP refuses `llm_selector_enabled` with `invalid_argument` (REST ignores the field), the search-config answers drop the six `llm_selector_*` keys, the recall models drop `selector` and `spans`, `/system/info` drops `features.llm_selector_require_plan`, and the plan answers drop the `llm_selector` feature, `max_llm_selector_contexts` and the `quota_type` `llm_selector_contexts` ([memory-cloud#3077](https://github.com/kagura-ai/memory-cloud/issues/3077)) | removed (below): the option, the two CLI flags and the six `SearchConfig` fields; `ServerFeatures.llm_selector_require_plan`, `RecallSelector`, `RecallResponse.selector` and `RecallResult.spans` stay, deprecated, for older servers' replies |
+| 0.192.0 | two more sentences in the MCP server instructions on writing user facts ([memory-cloud#3088](https://github.com/kagura-ai/memory-cloud/issues/3088)) | pass through: the SDK keeps no copy of the instructions |
+| 0.192.0 | Web UI: the context list stops prefetching row links; an exception while a page renders ends on an error page of the application ([memory-cloud#3084](https://github.com/kagura-ai/memory-cloud/issues/3084)) | not wrapped |
+| 0.193.0 | the search config's `user_fact_mark` (`auto` / `off`) on `PUT /api/v1/contexts/{id}/search-config` and MCP `update_search_config`, reported by the search-config answers, `get_context_info` and the context export; owner or workspace owner/admin only; `user_fact_mark_state` adds `context_off` ([memory-cloud#3095](https://github.com/kagura-ai/memory-cloud/issues/3095)) | `updateSearchConfig({ userFactMark })`, `SearchConfig.user_fact_mark`, `--user-fact-mark auto\|off` (below) |
+| 0.193.0 | stored conversation turns: the per-context `store_turns` setting with a notice to acknowledge, on REST (`GET` / `PUT /api/v1/contexts/{id}/store-turns`, `409` `store_turns_notice_required`) and MCP (`update_context(store_turns, store_turns_ack)`, `status: "notice"`) ([memory-cloud#3091](https://github.com/kagura-ai/memory-cloud/issues/3091)) | `getStoreTurns` / `setStoreTurns`, `KaguraStoreTurnsNoticeError`, `updateContext({ storeTurns, storeTurnsAck })`, `StoreTurnsNoticeReply` (below) |
+| 0.193.0 | `context.store_turns` on `get_context_info` and `bootstrap` while the setting is on; `turn_memories` on the context stats and `get_usage` ([memory-cloud#3091](https://github.com/kagura-ai/memory-cloud/issues/3091)) | `ContextDetail.store_turns` (`StoreTurnsBlock`), `ContextStats.turn_memories`, `UsageInfo.turn_memories` (below) |
+| 0.193.0 | `list` (`filters.include_turns`), `GET /api/v1/memory/list` (`include_turns`), `changes_since` and `bootstrap` (`include_turns`) leave stored turns out unless asked ([memory-cloud#3091](https://github.com/kagura-ai/memory-cloud/issues/3091)) | `includeTurns` on `listMatching`, `listMemories`, `changesSince` and `bootstrap` (below) |
+| 0.193.0 | refusals: `feature_not_available` with `store_turns_paused`, the `quota_type`s `turn_memories` / `turns_per_day`, `conflict` with `reason` `store_turns_on`, `stored_turns_remain`, `store_turns_private_only`, `store_turns_share_key`, `store_turns_mark_off` or `store_turns_changed` ([memory-cloud#3091](https://github.com/kagura-ai/memory-cloud/issues/3091)) | `KaguraFeatureNotAvailableError.storeTurnsPaused`; the quota types read as `KaguraQuotaError` with or without a `gate`; the conflicts are a `KaguraError` with `details.reason` |
+| 0.193.0 | the write lint code `store_turns_off` for a `conversation` write to a context that does not store turns; `rollback_session` skip causes `turn_not_private` / `turn_pool_full`; reworded tool descriptions and the guide topic `store_turns` ([memory-cloud#3091](https://github.com/kagura-ai/memory-cloud/issues/3091)) | pass through: documented, returned as sent |
+| 0.193.0 | the REST context answer's `store_turns`; the plan answer's `turn_memory_count`, `turn_memory_limit`, `turns_per_day` and `store_turns_available`; the turn retention job; the admin answers drop `max_llm_selector_contexts` and `llm_selector_deactivated` ([memory-cloud#3091](https://github.com/kagura-ai/memory-cloud/issues/3091), [memory-cloud#3077](https://github.com/kagura-ai/memory-cloud/issues/3077)) | not wrapped |
+
+**The recall LLM selector switch is removed (0.192.0, #162).** This is step
+2 of the SDK's removal; 0.23.0 deprecated it and is the last release that
+can set it. `UpdateSearchConfigOptions.llmSelectorEnabled`, its
+once-per-client warning and `kagura-memory context search-config
+--llm-selector / --no-llm-selector` are gone: the SDK never sends
+`llm_selector_enabled`, an option of that name from untyped code is ignored,
+and the two flags are unknown options (exit 2). memory-cloud 0.115.0 to
+0.190.x still act on a stored flag (0.191.0 keeps it with no effect); switch
+it there in the web UI or over REST. The six `SearchConfig.llm_selector_*`
+fields are removed from the type and from the CLI's model dumps; a reply
+from an older server that still carries them reads as before
+(`getContextInfo` and `updateSearchConfig` return it as sent, the model
+reading drops the keys). `ServerFeatures.llm_selector_require_plan`,
+`RecallSelector`, `RecallResponse.selector` and `RecallResult.spans` stay,
+deprecated, for replies from servers before 0.191.0 / 0.192.0, and
+`llm_selector_contexts` stays a tier quota type for them.
+
+**The user-fact mark setting (0.193.0, #166).** `updateSearchConfig({
+userFactMark: "auto" | "off" })` sends `user_fact_mark` only when set; a
+server before 0.193.0 refuses the argument with `invalid_argument`.
+Changing it takes the context owner or a workspace owner/admin in every
+deployment (`KaguraPermissionError` with `requiredRole` `"owner"`), sending
+the stored value is a no-op, and one call can turn the lane on with the mark
+off. `SearchConfig.user_fact_mark` reads it back (`updateSearchConfig`'s
+`config`, `getContextInfo`'s `search_config`), left out of the model dump
+when an older server does not send it. `SearchConfig.user_fact_mark_state`
+may read `"context_off"`; the type stays `string`. CLI: `kagura-memory
+context search-config --user-fact-mark auto|off`.
+
+**Stored conversation turns (0.193.0, #167).** Every new argument is sent
+only when set, and a reply without the new keys reads as before.
+`getStoreTurns(contextId)` and `setStoreTurns({ contextId, enabled, ack,
+turnRetentionDays })` wrap the REST route (`StoreTurns`); turning it on
+without a current `ack` throws `KaguraStoreTurnsNoticeError` (`notice`,
+`noticeVersion`). `updateContext({ storeTurns: true })` without a current
+`storeTurnsAck` returns the `status: "notice"` reply
+(`StoreTurnsNoticeReply`) and applies nothing; `storeTurnsAck` without
+`storeTurns: true` throws before any request. The SDK never sends an
+acknowledgement on its own. `ContextDetail.store_turns` (`StoreTurnsBlock`)
+comes from `getContextInfo` and `bootstrap` while the setting is on
+(`bootstrap` reads it fail-open: unreadable is `null`); a client sends turns
+only while its `send` is `true`. On a server before 0.193.0 the MCP
+arguments are refused with `invalid_argument`, `listMatching`'s
+`includeTurns` with `validation_error`, `listMemories`' is ignored, and the
+REST route answers `KaguraNotFoundError`.
+
+**Passed through with no SDK change.** The server instructions sentences
+(0.192.0); the lint code `store_turns_off`, the `rollbackSession` skip
+causes `turn_not_private` / `turn_pool_full`, the guide topic `store_turns`
+and the reworded tool descriptions (0.193.0).
+
+**Not wrapped.** The Web UI changes (0.192.0, 0.193.0); the REST context
+answer's `store_turns`, the plan answer's turn fields and
+`store_turns_available`, the turn retention job and its settings, and the
+admin answers (0.193.0); and the `/internal` routes. `MIN_SERVER_VERSION`
+stays **0.75.0**.
+
 ## 0.23.0
 
 **Min memory-cloud:** 0.75.0 — checked against memory-cloud up to **0.191.0** (parity target: the Python SDK and CLI 0.44.0, checked up to 0.142.0; the new surface follows the Python SDK 0.52.0).
