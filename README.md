@@ -2288,7 +2288,13 @@ guardrail, supersede or link (`rememberBatch` for several; a retry uses
 for the session on the lint code `store_turns_off`, on a
 `KaguraFeatureNotAvailableError` whose `storeTurnsPaused` is set, and on a
 `KaguraQuotaError` whose `quotaType` is `turn_memories` or `turns_per_day`;
-drop a turn that meets any other refusal and go on.
+drop a turn that meets any other refusal and go on. `rememberBatch` throws
+none of these for an item: they come back on the item's row in `results`,
+as `error` `"feature_not_available"` with `store_turns_paused`, as `error`
+`"quota_exceeded"` with `quota_type` `turn_memories` or `turns_per_day`, and
+as the item's own `lint`, so check each row for the same stop conditions
+(when no item was written the call throws `KaguraError` with `code`
+`"batch_failed"`, and the rows are in `details.results`).
 
 ```ts
 import { KaguraClient, KaguraFeatureNotAvailableError, KaguraQuotaError } from "kagura-memory";

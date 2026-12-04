@@ -684,4 +684,43 @@ describe("the documented sending contract (README, Stored conversation turns)", 
     });
   });
 
+  it("rememberBatch returns the stop conditions on each item's row instead of throwing", async () => {
+    // Shapes from the server's per-item mapping (remember_batch, #3091).
+    const results = [
+      { index: 0, status: "success", memory_id: "m-1", lint: [{ code: "store_turns_off" }] },
+      {
+        index: 1,
+        status: "error",
+        error: "feature_not_available",
+        message: "paused",
+        store_turns_paused: "plan",
+        gate: "feature",
+      },
+      {
+        index: 2,
+        status: "error",
+        error: "quota_exceeded",
+        message: "full",
+        quota_type: "turn_memories",
+      },
+    ];
+    const server = new FakeServer();
+    server.toolResults.remember_batch = {
+      status: "partial",
+      results,
+      count: 3,
+      succeeded: 1,
+      candidates: 0,
+      failed: 2,
+      skipped: 0,
+    };
+    const item = { type: "conversation", summary: "Turn", content: "user: a\nassistant: b" };
+    const reply = await makeClient(server).rememberBatch({
+      contextId: CTX,
+      items: [item, item, item],
+    });
+    expect(reply.results[0]?.lint).toEqual([{ code: "store_turns_off" }]);
+    expect(reply.results[1]).toMatchObject({ store_turns_paused: "plan" });
+    expect(reply.results[2]).toMatchObject({ quota_type: "turn_memories" });
+  });
 });
