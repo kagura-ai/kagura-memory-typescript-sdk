@@ -5,8 +5,9 @@
  * `updateMemory({ observedAt, addTags, removeTags, detailsPatch,
  * expectedVersion, acceptSupersedeCandidate, verbose, toolTrigger })`,
  * `reference({ version, contentOffset, detailsOffset, contextOffset, fields,
- * maxChars })`, `updateSearchConfig({ contentChunksEnabled,
- * llmSelectorEnabled })`, recall's `observedAfter` / `observedBefore`, and
+ * maxChars })`, `updateSearchConfig({ contentChunksEnabled })` (its
+ * `llmSelectorEnabled` is removed in SDK 0.24.0, #162), recall's
+ * `observedAfter` / `observedBefore`, and
  * {@link KaguraVersionConflictError} on both transports.
  *
  * Each argument reaches the wire under its server name only when set, and
@@ -665,21 +666,17 @@ describe("the replies remember, updateMemory and reference type", () => {
 // updateSearchConfig and recall
 // ============================================================================
 
-describe("updateSearchConfig: contentChunksEnabled and llmSelectorEnabled", () => {
-  it("sends each when set, false included, and neither by default", async () => {
+describe("updateSearchConfig: contentChunksEnabled", () => {
+  it("sends it when set, false included, and not by default", async () => {
     const server = new FakeServer();
     server.toolResults.update_search_config = { status: "success", config: {} };
-    // llmSelectorEnabled is deprecated (memory-cloud v0.191.0, #162): still
-    // sent when set, with one warning per client (serverV0191.test.ts).
-    const warnings: string[] = [];
-    const client = makeClient(server, { warn: (m: string) => void warnings.push(m) });
-    await client.updateSearchConfig({ contextId: CTX, contentChunksEnabled: true, llmSelectorEnabled: false });
-    await client.updateSearchConfig({ contextId: CTX, llmSelectorEnabled: true });
+    const client = makeClient(server);
+    await client.updateSearchConfig({ contextId: CTX, contentChunksEnabled: true });
+    await client.updateSearchConfig({ contextId: CTX, contentChunksEnabled: false });
     await client.updateSearchConfig({ contextId: CTX, fetchFactor: 3 });
-    expect(server.toolCallArgs(0)).toEqual({ context_id: CTX, content_chunks_enabled: true, llm_selector_enabled: false });
-    expect(server.toolCallArgs(1)).toEqual({ context_id: CTX, llm_selector_enabled: true });
+    expect(server.toolCallArgs(0)).toEqual({ context_id: CTX, content_chunks_enabled: true });
+    expect(server.toolCallArgs(1)).toEqual({ context_id: CTX, content_chunks_enabled: false });
     expect(server.toolCallArgs(2)).toEqual({ context_id: CTX, fetch_factor: 3 });
-    expect(warnings).toHaveLength(1);
   });
 });
 
@@ -753,7 +750,8 @@ const ADDED_BY_87: Record<string, readonly string[]> = {
     "observed_at", "add_tags", "remove_tags", "details_patch", "expected_version", "accept_supersede_candidate", "verbose",
   ],
   reference: ["version", "content_offset", "details_offset", "context_offset", "fields", "max_chars"],
-  update_search_config: ["content_chunks_enabled", "llm_selector_enabled"],
+  // `llm_selector_enabled` was #87's too; SDK 0.24.0 no longer sends it (#162).
+  update_search_config: ["content_chunks_enabled"],
   recall: [],
 };
 
@@ -769,8 +767,7 @@ function strictServer(declared: Record<string, readonly string[]>): FakeServer {
 describe("against a strict server", () => {
   it("a v0.143.0 fake accepts every new argument, so each wire name is one it declares", async () => {
     const server = strictServer(DECLARED_V0143);
-    // Silences the llmSelectorEnabled deprecation warning (#162).
-    const client = makeClient(server, { warn: () => {} });
+    const client = makeClient(server);
     await client.remember({
       ...BASE,
       observedAt: "2026-11-01",
@@ -795,7 +792,7 @@ describe("against a strict server", () => {
     await client.reference({ contextId: CTX, memoryId: MEM, detailsOffset: 0, fields: ["details"], maxChars: 40_000 });
     await client.reference({ contextId: CTX, memoryId: MEM, contentOffset: 5 });
     await client.reference({ contextId: CTX, memoryId: MEM, contextOffset: 0 });
-    await client.updateSearchConfig({ contextId: CTX, contentChunksEnabled: false, llmSelectorEnabled: true });
+    await client.updateSearchConfig({ contextId: CTX, contentChunksEnabled: false });
     await client.recall({ contextId: CTX, query: "q", observedAfter: "2024-01-01", observedBefore: "2025-01-01" });
     const sent = server.requests
       .filter((r) => r.body?.method === "tools/call")

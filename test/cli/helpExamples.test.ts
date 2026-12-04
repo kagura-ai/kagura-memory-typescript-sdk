@@ -87,11 +87,13 @@ const PYTHON_EXAMPLES: ReadonlyArray<readonly [string, readonly string[]]> = [
     // From the Python CLI 0.44.0 (python-sdk #302).
     "    kagura-memory context search-config CTX_UUID --content-chunks",
     // The Python CLI 0.44.0's `--no-llm-selector` example is dropped: the
-    // flag is deprecated, no effect from memory-cloud v0.191.0 (#162).
+    // flag is removed (memory-cloud v0.192.0, #162).
     // Added in the Python CLI 0.49.0 (python-sdk#350, #154 here).
     "    kagura-memory context search-config CTX_UUID --fusion rrf",
     // The user facts lane switch (memory-cloud v0.184.0, #3014).
     "    kagura-memory context search-config CTX_UUID --user-facts-lane",
+    // The user-fact mark setting (memory-cloud v0.193.0, #3095).
+    "    kagura-memory context search-config CTX_UUID --user-facts-lane --user-fact-mark off",
   ]],
   ["context update", [
     "  Examples:",

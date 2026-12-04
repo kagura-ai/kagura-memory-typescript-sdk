@@ -6,6 +6,85 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `updateSearchConfig({ userFactMark })` (memory-cloud v0.193.0 or later,
+  memory-cloud#3095, #166): the context's user-fact mark setting, `"auto"`
+  (the server's default, the behaviour before the setting) or `"off"` (no
+  memory of the context is sent to the judge model for the mark, and the
+  user facts lane returns `fact` memories only; marks already stored are
+  kept and not read). Sent as `user_fact_mark` only when set; a server
+  before v0.193.0 refuses the argument with `invalid_argument`. Changing it
+  takes the context owner or a workspace owner/admin in every deployment
+  (`KaguraPermissionError` with `requiredRole` `"owner"`), sending the
+  stored value is a no-op, and one call can turn the lane on with the mark
+  off (`userFactsLane: true, userFactMark: "off"`).
+  `SearchConfig.user_fact_mark` reads it back from `updateSearchConfig`'s
+  `config` and `getContextInfo`'s `search_config`, a plain string left out
+  of the model dump when an older server does not send it.
+  `SearchConfig.user_fact_mark_state` documents its fourth value,
+  `context_off` (the mark is available and this context has it off; `off`
+  and `plan` come first); the type stays `string`. CLI: `kagura-memory
+  context search-config --user-fact-mark auto|off`, sent only when given;
+  the printed config carries the field as the server sends it.
+- **Stored conversation turns** (memory-cloud v0.193.0 or later,
+  memory-cloud#3091, #167). Every new argument is sent only when set, and
+  a reply without the new keys reads as before.
+  - `getStoreTurns(contextId)` and `setStoreTurns({ contextId, enabled,
+    ack, turnRetentionDays })`: REST `GET` / `PUT
+    /api/v1/contexts/{id}/store-turns`, typed `StoreTurns` (checked, returned
+    as sent). `turnRetentionDays` takes 1–365 or `null` (sent as `null`, the
+    reset); `undefined` is not sent, and a call with neither `enabled` nor
+    `turnRetentionDays` throws before any request. Turning it on without a
+    current `ack` throws the new `KaguraStoreTurnsNoticeError` (`notice`,
+    `noticeVersion`; 409 `store_turns_notice_required`); a deployment or
+    plan gate is `KaguraFeatureNotAvailableError`, a role or agent-credential
+    refusal `KaguraPermissionError`, another 409 a `KaguraError` with
+    `details.reason`. The SDK never sends `ack` on its own.
+  - `updateContext({ storeTurns, storeTurnsAck })` (MCP): `storeTurns: true`
+    without a current acknowledgement returns the `status: "notice"` reply
+    (`StoreTurnsNoticeReply`) and applies nothing; `storeTurnsAck` without
+    `storeTurns: true` throws before any request.
+  - `ContextDetail.store_turns` (`StoreTurnsBlock`: `enabled`, `send`,
+    `reason?`, `type`, `retention_days`) from `getContextInfo` and
+    `bootstrap`, present only while the setting is on; `bootstrap` reads it
+    fail-open (unreadable is `null`) and the CLI's `bootstrap` dump prints
+    it after `search_config` when sent. `ContextStats.turn_memories` and
+    `UsageInfo.turn_memories`.
+  - `includeTurns` on `bootstrap` and `changesSince` (`include_turns`),
+    `listMatching` (`filters.include_turns`, in a copy of `filters`; beside
+    the same key there it throws) and `listMemories` (the `include_turns`
+    query parameter).
+  - `KaguraFeatureNotAvailableError.storeTurnsPaused` (`"deployment"` /
+    `"plan"`), and the `quota_type`s `turn_memories` / `turns_per_day` read
+    as `KaguraQuotaError` with or without a `gate`. The write lint code
+    `store_turns_off` and the `rollbackSession` skip causes
+    `turn_not_private` / `turn_pool_full` pass through and are documented.
+  - README: a section with the sending contract and an example of a client
+    that sends turns only while the block says `send`.
+
+### Removed
+
+- **The recall LLM selector switch** (memory-cloud v0.192.0,
+  memory-cloud#3077, #162; step 2 of 2, deprecated in 0.23.0).
+  memory-cloud v0.192.0 removed the selector: `update_search_config` over
+  MCP refuses `llm_selector_enabled` with `invalid_argument`, naming it as
+  removed, and changes nothing. `UpdateSearchConfigOptions.llmSelectorEnabled`,
+  its once-per-client warning and `kagura-memory context search-config
+  --llm-selector / --no-llm-selector` are gone: the SDK never sends the
+  argument, an option of that name from untyped code is ignored, and the
+  two flags are unknown options (exit 2). memory-cloud v0.115.0 to v0.190.x
+  still act on the stored flag (v0.191.0 keeps it with no effect); this SDK
+  release can no longer set it there, so use the web UI or REST. The six
+  `SearchConfig.llm_selector_*` fields are removed from the type and from
+  the CLI's model dumps (`kagura-memory bootstrap` no longer prints them as
+  `null`). A reply from an older server that still carries them reads as
+  before: `getContextInfo` and `updateSearchConfig` return it as sent, and
+  the model reading drops the keys as unknown ones.
+  `ServerFeatures.llm_selector_require_plan`, `RecallSelector`,
+  `RecallResponse.selector` and `RecallResult.spans` stay, deprecated, for
+  replies from servers before v0.191.0 / v0.192.0.
+
 ## [0.23.0] - 2026-12-02
 
 Catches up with memory-cloud 0.185.0 – 0.191.0 (the user-fact mark's

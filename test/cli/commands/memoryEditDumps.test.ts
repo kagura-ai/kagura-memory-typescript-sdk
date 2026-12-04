@@ -35,15 +35,14 @@ import { optionLines, prose } from "../helpAssertions.js";
  * `Error:` line: click prints its usage line and a `Try …` hint before it,
  * and this bin its help after it (README, "Command line"); a JSON parse
  * error up to the parser's own words, Python's `json` module there and
- * JavaScript's here. And `--llm-selector` / `--no-llm-selector` print a
- * deprecation note on stderr first (a case's `notes`; memory-cloud#3077),
- * which the Python CLI 0.44.0 predates.
+ * JavaScript's here. The Python CLI 0.44.0's `--llm-selector` /
+ * `--no-llm-selector` are gone from this bin (SDK 0.24.0, memory-cloud#3077,
+ * #162): they are refused as unknown options, so their cases are not here.
  */
 
 import { describe, expect, it } from "vitest";
 
 import { runCli, type CliDeps } from "../../../src/cli/run.js";
-import { LLM_SELECTOR_DEPRECATION } from "../../../src/client.js";
 import { FakeServer, makeClient } from "../../fakeServer.js";
 import { terminalText } from "../../pythonDumpHarness.js";
 
@@ -62,12 +61,6 @@ interface Case {
   code: number;
   stdout: string;
   stderr: string;
-  /**
-   * Lines this bin prints on stderr before the Python CLI's, by design: the
-   * deprecation note of `--llm-selector` / `--no-llm-selector`
-   * (memory-cloud#3077, #162), which the Python CLI 0.44.0 predates.
-   */
-  notes?: string[];
 }
 
 const TEXTS: Record<string, string> = {
@@ -556,30 +549,10 @@ const CASES: Case[] = [
     stderr: "Error: update_memory failed (version_conflict): Memory mem-1 is at version 5, not the expected version 3. Read it again and resend with its current version.\n  Current version: 5\n  Help: reference() the memory and resend with its current version, or omit expected_version to overwrite.\n",
   },
   {
-    name: "search-config: --content-chunks --no-llm-selector",
-    argv: ["context", "search-config", "ctx", "--content-chunks", "--no-llm-selector"],
-    replies: {"update_search_config": ["SEARCH_OK"]},
-    calls: [["update_search_config", {"context_id": "ctx", "content_chunks_enabled": true, "llm_selector_enabled": false}]],
-    notes: [LLM_SELECTOR_DEPRECATION],
-    code: 0,
-    stdout: "{\n  \"status\": \"success\",\n  \"context_id\": \"ctx\",\n  \"config\": {\n    \"semantic_weight\": 0.6,\n    \"bm25_weight\": 0.4,\n    \"fetch_factor\": 3,\n    \"use_rerank\": false,\n    \"content_chunks_enabled\": true,\n    \"content_chunks_effective\": true,\n    \"llm_selector_enabled\": false,\n    \"llm_selector_effective\": false\n  }\n}\n",
-    stderr: "",
-  },
-  {
     name: "search-config: --no-content-chunks alone",
     argv: ["context", "search-config", "ctx", "--no-content-chunks"],
     replies: {"update_search_config": ["SEARCH_OK"]},
     calls: [["update_search_config", {"context_id": "ctx", "content_chunks_enabled": false}]],
-    code: 0,
-    stdout: "{\n  \"status\": \"success\",\n  \"context_id\": \"ctx\",\n  \"config\": {\n    \"semantic_weight\": 0.6,\n    \"bm25_weight\": 0.4,\n    \"fetch_factor\": 3,\n    \"use_rerank\": false,\n    \"content_chunks_enabled\": true,\n    \"content_chunks_effective\": true,\n    \"llm_selector_enabled\": false,\n    \"llm_selector_effective\": false\n  }\n}\n",
-    stderr: "",
-  },
-  {
-    name: "search-config: --llm-selector with a weight",
-    argv: ["context", "search-config", "ctx", "--llm-selector", "--fetch-factor", "4"],
-    replies: {"update_search_config": ["SEARCH_OK"]},
-    calls: [["update_search_config", {"context_id": "ctx", "fetch_factor": 4, "llm_selector_enabled": true}]],
-    notes: [LLM_SELECTOR_DEPRECATION],
     code: 0,
     stdout: "{\n  \"status\": \"success\",\n  \"context_id\": \"ctx\",\n  \"config\": {\n    \"semantic_weight\": 0.6,\n    \"bm25_weight\": 0.4,\n    \"fetch_factor\": 3,\n    \"use_rerank\": false,\n    \"content_chunks_enabled\": true,\n    \"content_chunks_effective\": true,\n    \"llm_selector_enabled\": false,\n    \"llm_selector_effective\": false\n  }\n}\n",
     stderr: "",
@@ -684,9 +657,7 @@ function asThisBin(stderr: string): string {
 async function expectPython(c: Case) {
   const result = await run(c);
   const { code, out, calls, gets } = result;
-  const notes = c.notes ?? [];
-  expect(result.err.slice(0, notes.length)).toEqual(notes);
-  const err = result.err.slice(notes.length);
+  const err = result.err;
   expect(calls).toEqual(c.calls);
   expect(gets).toBe(c.gets ?? 0);
   expect(code).toBe(c.code);
@@ -736,10 +707,7 @@ describe("remember / update-memory / context search-config, as the Python CLI 0.
 
   it("refuses --content-chunks beside --no-content-chunks, as it does --rerank --no-rerank", async () => {
     // click takes whichever comes last; this bin refuses both (README).
-    for (const pair of [
-      ["--content-chunks", "--no-content-chunks"],
-      ["--llm-selector", "--no-llm-selector"],
-    ]) {
+    for (const pair of [["--content-chunks", "--no-content-chunks"]]) {
       const { code, err, server } = await run({ argv: ["context", "search-config", "ctx", ...pair] });
       expect(code).toBe(2);
       expect(diagnosticBody(err[0]!)).toBe(`Error: ${pair[0]} and ${pair[1]} are mutually exclusive; pick one.`);
@@ -780,9 +748,9 @@ describe("remember / update-memory / context search-config, as the Python CLI 0.
  * with Click's wrapping and range suffix. Full layouts are independently
  * checked by helpAudit111.test.ts.
  *
- * `context search-config`'s description and its `--llm-selector` help are
- * no longer Python 0.44.0's: they mark the selector flags deprecated
- * (memory-cloud#3077, #162). Both pages are fixed in the exception fixture
+ * `context search-config`'s description is no longer Python 0.44.0's, and
+ * its `--llm-selector` / `--no-llm-selector` are gone (memory-cloud#3077,
+ * #162). The page is fixed in the exception fixture
  * (docs/cli-help-differences.md).
  */
 const PYTHON_DESCRIPTIONS: ReadonlyArray<readonly [string[], string]> = [

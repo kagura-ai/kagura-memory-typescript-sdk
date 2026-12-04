@@ -985,22 +985,65 @@ export const SEARCH_CONFIG: Model = {
     optional("content_chunks_supported", nullable("bool")),
     optional("content_chunks_backfill_pending", nullable("int")),
     optional("embedding_provider", nullable("str")),
-    optional("llm_selector_enabled", nullable("bool")),
-    optional("llm_selector_effective", nullable("bool")),
-    optional("llm_selector_limit", nullable("int")),
-    optional("llm_selector_in_use", nullable("int")),
-    optional("llm_selector_disabled_reason", nullable("str")),
-    optional("llm_selector_can_change", nullable("bool")),
+    // The recall LLM selector's six `llm_selector_*` fields stood here
+    // (memory-cloud v0.115.0 to v0.191.x, removed in v0.192.0, #3077): no
+    // longer read, so an older server's keys are dropped like any unknown key.
     // memory-cloud v0.178.0 (#2980): plain strings, so a newer value passes;
     // left out when absent, so an older server's reply dumps as before.
     whenSent("fusion", nullable("str")),
     whenSent("fusion_effective", nullable("str")),
     // memory-cloud v0.184.0 (#3014); left out when absent, as the fusion pair.
     whenSent("user_facts_lane", nullable("bool")),
+    // memory-cloud v0.193.0 (#3095): a plain string, left out when absent,
+    // as the lane switch; the server sends it right after the lane.
+    whenSent("user_fact_mark", nullable("str")),
     // memory-cloud v0.190.0 (#3076): computed by the server, a plain string
     // so a newer value passes; the MCP replies leave it out when it could
     // not be determined, and so does the read.
     whenSent("user_fact_mark_state", nullable("str")),
+  ],
+};
+
+/**
+ * `context.store_turns` of `get_context_info` and `bootstrap` (memory-cloud
+ * v0.193.0+, #3091), sent only while the context's setting is on.
+ */
+const STORE_TURNS_BLOCK: Model = {
+  name: "StoreTurnsBlock",
+  fields: [
+    required("enabled", "bool"),
+    required("send", "bool"),
+    // Only while `send` is false; left out when absent, as the server does.
+    whenSent("reason", nullable("str")),
+    required("type", "str"),
+    required("retention_days", "int"),
+  ],
+};
+
+/**
+ * REST `GET` / `PUT /api/v1/contexts/{id}/store-turns` (memory-cloud
+ * v0.193.0+, #3091): checked, not converted, by `getStoreTurns` /
+ * `setStoreTurns`.
+ */
+export const STORE_TURNS: Model = {
+  name: "StoreTurns",
+  fields: [
+    required("enabled", "bool"),
+    required("send", "bool"),
+    optional("reason", nullable("str")),
+    required("type", "str"),
+    required("retention_days", "int"),
+    optional("turn_retention_days", nullable("int")),
+    required("retention_default_days", "int"),
+    required("tombstone_grace_days", "int"),
+    optional("changed_at", nullable("datetime")),
+    optional("changed_by", nullable("str")),
+    required("turn_count", "int"),
+    required("can_change", "bool"),
+    optional("disabled_reason", nullable("str")),
+    required("notice", "str"),
+    required("notice_version", "str"),
+    optional("also_changed", listOf("str"), []),
   ],
 };
 
@@ -1018,6 +1061,10 @@ const CONTEXT_DETAIL: Model = {
     optional("embedding_dimensions", nullable("int")),
     // `Field(default_factory=SearchConfig)`: absent is the defaults, not `{}`.
     { key: "search_config", kind: { model: SEARCH_CONFIG }, default: () => defaultsOf(SEARCH_CONFIG) },
+    // memory-cloud v0.193.0 (#3091): only while the setting is on, so left
+    // out when absent; read fail-open, so a block the model refuses is
+    // `null` (do not send), never a problem of the reply.
+    whenSent("store_turns", { orNone: STORE_TURNS_BLOCK }),
   ],
 };
 

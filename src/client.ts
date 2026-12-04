@@ -12,6 +12,7 @@ import {
   KaguraPartialRollbackError,
   KaguraPermissionError,
   KaguraResponseError,
+  KaguraStoreTurnsNoticeError,
   // Referenced only from JSDoc {@link} on the plan-gated options.
   KaguraCapacityLockedError,
   KaguraFeatureNotAvailableError,
@@ -25,11 +26,15 @@ import {
   bodyRetryAfter,
   ErrorBody,
   gateError,
+  insufficientScopeFrom,
   isRecord,
   MCP_GATE_CODES,
   mcpEnvelopeFields,
   mcpSessionExpired,
   mcpSessionHeader,
+  REST_GATE_CODES,
+  responseRetryAfter,
+  sanitizeServerDetail,
   SDK_VERSION,
   serverErrorFieldsOf,
   throwForKaguraStatus,
@@ -119,6 +124,9 @@ import type {
   RevisionsPage,
   SessionRollbackResult,
   SessionRollbackSummary,
+  StoreTurns,
+  StoreTurnsBlock,
+  StoreTurnsNoticeReply,
   ToolDescriptions,
 } from "./models.js";
 import {
@@ -138,6 +146,7 @@ import {
   SERVICE_NOTICE_LENIENT_KEYS,
   SESSION_ROLLBACK_RESULT,
   SESSION_ROLLBACK_SUMMARY,
+  STORE_TURNS,
   TOOL_DESCRIPTIONS,
 } from "./pyModels.js";
 import { MAX_CHARS_MAX, MAX_CHARS_MIN } from "./responseBudget.js";
@@ -166,19 +175,6 @@ import {
  * a feature needs.
  */
 export const MIN_SERVER_VERSION = "0.75.0";
-
-/**
- * The warning `updateSearchConfig` gives, once per client, for a set
- * `llmSelectorEnabled` (memory-cloud#3077). Names the CLI flags too: the
- * `context search-config` command prints it on stderr as is.
- *
- * @internal Not exported from the package entry point.
- */
-export const LLM_SELECTOR_DEPRECATION =
-  "llm_selector_enabled is deprecated and has no effect from memory-cloud 0.191.0, which no " +
-  "longer runs the recall LLM selector; a later server release removes the argument and " +
-  "refuses a call that sends it. Stop setting it (llmSelectorEnabled, or --llm-selector / " +
-  "--no-llm-selector on the command line).";
 
 /** Parsed once, so a malformed {@link MIN_SERVER_VERSION} fails at import. */
 const MIN_SERVER_VERSION_TRIPLE = requireVersion(MIN_SERVER_VERSION, "MIN_SERVER_VERSION");
@@ -212,6 +208,74 @@ export function warnBelowMinimum(
  */
 function contextSegment(contextId: string): string {
   return pathSegment(contextId, "contextId", "a context id");
+}
+
+/**
+ * A refusal of the `store-turns` REST route (memory-cloud v0.193.0+, #3091)
+ * as its typed error, or `null` to leave it to the plain status mapping:
+ *
+ * - `409` with `reason` `store_turns_notice_required` →
+ *   {@link KaguraStoreTurnsNoticeError} with the notice and its version;
+ * - a plan or deployment gate (`403 FEAT-001`) or a quota →
+ *   {@link KaguraFeatureNotAvailableError} / {@link KaguraQuotaError};
+ * - another `403` (not the owner, an agent credential) →
+ *   {@link KaguraPermissionError};
+ * - `404` → {@link KaguraNotFoundError};
+ * - another `409` (`reason` `store_turns_private_only`, …) → a
+ *   {@link KaguraError}.
+ *
+ * Each keeps the body's code and `details`; the message is the server's
+ * own, scrubbed of credential markers.
+ */
+function storeTurnsRestError(status: number, headers: Headers, body: ErrorBody): KaguraError | null {
+  const fields = body.fields;
+  if (status === 403 && insufficientScopeFrom(headers, fields) !== null) {
+    // The OAuth scope refusal: the plain mapping's KaguraAuthError.
+    return null;
+  }
+  const message = statusText(status, sanitizeServerDetail(body.detail));
+  const keep = <E extends KaguraError>(err: E): E =>
+    fields === null ? err : annotateServerError(err, fields[0], fields[1]);
+  if (status === 409 && fields !== null && fields[1].reason === "store_turns_notice_required") {
+    const notice = fields[1].notice;
+    const version = fields[1].notice_version;
+    return keep(
+      new KaguraStoreTurnsNoticeError(
+        message,
+        typeof notice === "string" ? notice : "",
+        typeof version === "string" ? version : "",
+      ),
+    );
+  }
+  const envelope = body.envelope;
+  if (envelope !== null && (status === 403 || status === 429)) {
+    // The server's own message, as the REST clients' gate refusals keep it.
+    const gated = gateError(
+      envelope.details,
+      envelope.code,
+      REST_GATE_CODES,
+      sanitizeServerDetail(body.detail) ?? `HTTP ${status}`,
+      responseRetryAfter(headers, body),
+    );
+    if (gated !== null) {
+      return gated;
+    }
+  }
+  if (status === 403) {
+    return keep(new KaguraPermissionError(message));
+  }
+  if (status === 404) {
+    return keep(new KaguraNotFoundError(message));
+  }
+  if (status === 409) {
+    return keep(new KaguraError(message));
+  }
+  return null;
+}
+
+/** `HTTP <status>: <detail>`, or `HTTP <status>` without one. */
+function statusText(status: number, detail: string | null): string {
+  return detail ? `HTTP ${status}: ${detail}` : `HTTP ${status}`;
 }
 
 /** Generic parsed-JSON result of an MCP tool call. */
@@ -258,8 +322,7 @@ export interface KaguraClientOptions {
   /**
    * Where the client's advisory warnings go — the ones the Python SDK logs
    * on its `kagura_memory` logger: `checkServerVersion`'s below-minimum
-   * notice, `listEdges`' cut-direction notice and `updateSearchConfig`'s
-   * deprecation notice for `llmSelectorEnabled`. Default `console.warn`;
+   * notice and `listEdges`' cut-direction notice. Default `console.warn`;
    * pass `() => {}` to silence them, or a logger's method to route them.
    */
   warn?: (message: string) => void;
@@ -798,6 +861,62 @@ export interface UpdateContextOptions {
   isPublic?: boolean;
   /** Locked contexts cannot be deleted. */
   isLocked?: boolean;
+  /**
+   * Store whole conversation turns in this context (memory-cloud v0.193.0+,
+   * #3091), sent as `store_turns` only when set. Context owner or workspace
+   * owner/admin, with a user credential (an agent credential is refused,
+   * `permission_denied`). `true` without {@link storeTurnsAck} (or with a
+   * stale one) changes nothing in the call and returns a
+   * {@link StoreTurnsNoticeReply} (`status: "notice"`): show its `notice` to
+   * the person and, only once they agree, call again with `storeTurns:
+   * true, storeTurnsAck: reply.notice_version`. Never acknowledge on their
+   * behalf, and never turn it on from unattended code. Turning it on also
+   * turns the context's user facts lane on (`also_changed:
+   * ["user_facts_lane"]` in the reply); `false` turns it off and deletes
+   * nothing. Only for a private context (not public, no resource id, no
+   * share key, not a connector destination); refusals are `conflict` errors
+   * with `details.reason` `store_turns_private_only`,
+   * `store_turns_share_key`, `store_turns_mark_off` (the context's
+   * `user_fact_mark` is `off`) or `store_turns_changed`, and
+   * {@link KaguraFeatureNotAvailableError} where the deployment or the plan
+   * does not allow it. A server before v0.193.0 (from v0.82.0) refuses the
+   * argument with `invalid_argument`.
+   */
+  storeTurns?: boolean;
+  /**
+   * The `notice_version` of the notice the person agreed to, sent as
+   * `store_turns_ack` only when set (memory-cloud v0.193.0+). Only together
+   * with `storeTurns: true`: anything else throws before any request (the
+   * server would refuse it with `validation_error`).
+   */
+  storeTurnsAck?: string;
+}
+
+/**
+ * The options of {@link KaguraClient.setStoreTurns}: at least one of
+ * `enabled` and `turnRetentionDays`.
+ */
+export interface SetStoreTurnsOptions {
+  contextId: string;
+  /**
+   * Turn the setting on or off. `true` needs {@link ack}; without it (or
+   * with a stale one) the call throws {@link KaguraStoreTurnsNoticeError}
+   * and changes nothing.
+   */
+  enabled?: boolean;
+  /**
+   * The `notice_version` of the notice the person agreed to (from
+   * `getStoreTurns()` or the {@link KaguraStoreTurnsNoticeError}). Never
+   * send it on the person's behalf.
+   */
+  ack?: string;
+  /**
+   * The context's retention period for stored turns, a whole number of
+   * days from 1 to 365; `null` resets it to the deployment's default, and
+   * `undefined` (or leaving it out) does not send it. Set over REST (here)
+   * or in the web UI; no MCP tool sets it.
+   */
+  turnRetentionDays?: number | null;
 }
 
 export interface SetupResourceOptions {
@@ -894,6 +1013,13 @@ export interface ListMemoriesOptions {
   lonMin?: number;
   /** Upper longitude bound (-180..180); see {@link lonMin}. */
   lonMax?: number;
+  /**
+   * `true` also lists stored conversation turns (memory-cloud v0.193.0+,
+   * #3091), which the list leaves out by default (a `type: "conversation"`
+   * filter lists them too). Sent as the `include_turns` query parameter
+   * only when set; an older server ignores it.
+   */
+  includeTurns?: boolean;
 }
 
 export interface RegisterAgentOptions {
@@ -1014,24 +1140,6 @@ export interface UpdateSearchConfigOptions {
    */
   contentChunksEnabled?: boolean;
   /**
-   * Before memory-cloud v0.191.0: let an MCP `recall` send the context's
-   * summaries and attached content to the deployment's judge model, which
-   * keeps the results that answer the query and cuts their content to
-   * verbatim passages (`selector` / `spans` in the reply; memory-cloud
-   * v0.115.0+, #2144). Same owner rule; before v0.191.0, where the
-   * deployment gates it by plan, turning it on needs the `llm_selector`
-   * feature and a free slot (`llm_selector_contexts`). Sent only when set,
-   * with a deprecation warning through {@link KaguraClientOptions.warn}
-   * (once per client); without it nothing is sent.
-   *
-   * @deprecated No effect from memory-cloud 0.191.0 (memory-cloud#3077):
-   * recall no longer runs the selector; the server still accepts and
-   * stores the value. A later server release removes the argument and
-   * refuses a call that still sends it (`invalid_argument`, nothing
-   * changed), so stop passing it.
-   */
-  llmSelectorEnabled?: boolean;
-  /**
    * How a hybrid recall over this context fuses its semantic and keyword
    * legs (memory-cloud v0.178.0+, #2980): `"auto"` (the default) is
    * `"weighted"` when the context's weights are not 0.6 / 0.4, else the
@@ -1066,6 +1174,26 @@ export interface UpdateSearchConfigOptions {
    * from v0.82.0 that predates it refuses it with `invalid_argument`.
    */
   userFactsLane?: boolean;
+  /**
+   * The user-fact mark of this context (memory-cloud v0.193.0+, #3095):
+   * `"auto"` (the server's default) or `"off"`. `"auto"` is the behaviour
+   * before the setting: the mark runs while `user_facts_lane` is on, where
+   * the deployment runs it and, where it is a plan feature, the plan
+   * includes it. `"off"`: no memory of the context is sent to the judge
+   * model for the mark, and the user facts lane returns `fact` memories
+   * only; marks already stored are kept and not read, so `"auto"` again
+   * needs no second judgement for them. Changing it takes the context
+   * owner or a workspace owner/admin in every deployment state
+   * ({@link KaguraPermissionError} with `requiredRole` `"owner"` for an
+   * editor); sending the stored value is a no-op. It is accepted while the
+   * lane is off, and one call can turn the lane on with `"off"`
+   * (`userFactsLane: true, userFactMark: "off"`), so nothing is judged in
+   * between. `config.user_fact_mark` echoes it. Sent only when set, as
+   * given: the server refuses another value with `invalid_search_config`,
+   * and a server before v0.193.0 (from v0.82.0) refuses the argument with
+   * `invalid_argument`, changing nothing.
+   */
+  userFactMark?: "auto" | "off";
 }
 
 export interface RecordMeasurementOptions {
@@ -1144,6 +1272,13 @@ export interface BootstrapOptions {
    * (#2126): v0.93.0-v0.114.x refuse the argument (`invalid_argument`).
    */
   format?: BootstrapFormat;
+  /**
+   * `true` also lists stored conversation turns in the `changes` lane
+   * (memory-cloud v0.193.0+, #3091), which leaves them out by default. Sent
+   * as `include_turns` only when set; a server before v0.193.0 refuses the
+   * argument (`invalid_argument`).
+   */
+  includeTurns?: boolean;
 }
 
 export interface ChangesSinceOptions {
@@ -1176,6 +1311,13 @@ export interface ChangesSinceOptions {
   byMe?: boolean;
   /** Reply budget in characters, 10,000-100,000 (server default 20,000); a cut page sets `truncated`. */
   maxChars?: number;
+  /**
+   * `true` also lists the changes of stored conversation turns
+   * (memory-cloud v0.193.0+, #3091), which are left out by default. Sent as
+   * `include_turns` only when set; a server before v0.193.0 refuses the
+   * argument (`invalid_argument`).
+   */
+  includeTurns?: boolean;
 }
 
 export interface ListMatchingOptions {
@@ -1215,6 +1357,15 @@ export interface ListMatchingOptions {
   includeDetails?: boolean;
   /** Reply budget in characters, 10,000-100,000 (server default 20,000); a cut page sets `truncated`. */
   maxChars?: number;
+  /**
+   * `true` also lists stored conversation turns (memory-cloud v0.193.0+,
+   * #3091), which `list` leaves out unless asked (a `type` filter naming
+   * `conversation` lists them too). Sent as `filters.include_turns`, in a
+   * copy of {@link filters}, only when set; beside an `include_turns` key in
+   * `filters` it throws before any request. A server before v0.193.0
+   * refuses the filter (`validation_error`).
+   */
+  includeTurns?: boolean;
 }
 
 /**
@@ -2469,8 +2620,6 @@ export class KaguraClient {
    * cannot change `name`).
    */
   private readonly contextNames = new Map<string, string>();
-  /** Whether `updateSearchConfig` has warned about `llmSelectorEnabled` (once per client). */
-  private llmSelectorWarned = false;
 
   constructor(options: KaguraClientOptions = {}) {
     const resolved = resolveAuth({
@@ -2810,6 +2959,58 @@ export class KaguraClient {
     const body = await this.restGet<unknown>(path, params);
     readModel(body, model, operation);
     return body as T;
+  }
+
+  /**
+   * A `store-turns` REST call (memory-cloud v0.193.0+, #3091): `GET`, or
+   * `PUT` with a JSON body, the 2xx body checked against {@link STORE_TURNS}
+   * and returned as sent. A refusal is typed as the REST clients type it
+   * ({@link storeTurnsRestError}), not as {@link restGet}'s plain mapping.
+   */
+  private async storeTurnsRequest(
+    method: "GET" | "PUT",
+    contextId: string,
+    operation: string,
+    json?: Record<string, unknown>,
+  ): Promise<StoreTurns> {
+    const url = `${this.baseUrl}/api/v1/contexts/${contextSegment(contextId)}/store-turns`;
+    const authorization = await this.auth.getAuthHeader();
+    const headers: Record<string, string> = {
+      authorization,
+      "user-agent": `kagura-memory-sdk/${SDK_VERSION}`,
+    };
+    if (json !== undefined) {
+      headers["content-type"] = "application/json";
+    }
+    let response: Response;
+    try {
+      response = await this.fetchImpl(url, {
+        method,
+        headers,
+        ...(json !== undefined ? { body: JSON.stringify(json) } : {}),
+        signal: AbortSignal.timeout(this.timeoutMs),
+      });
+    } catch (e) {
+      throw new KaguraConnectionError(`Connection failed: ${excMessage(e)}`, { cause: e });
+    }
+    const text = await this.safeText(response);
+    if (!response.ok) {
+      const errorBody = new ErrorBody(text);
+      const mapped = storeTurnsRestError(response.status, response.headers, errorBody);
+      if (mapped !== null) {
+        throw mapped;
+      }
+      throwForKaguraStatus(response.status, response.headers, errorBody);
+    }
+    let body: unknown;
+    try {
+      body = parseJsonLossless(text);
+    } catch (e) {
+      if (e instanceof JsonNestingError) throw e;
+      throw new KaguraConnectionError(`Invalid response format: ${excMessage(e)}`, { cause: e });
+    }
+    readModel(body, STORE_TURNS, operation);
+    return body as StoreTurns;
   }
 
   /**
@@ -4686,8 +4887,37 @@ export class KaguraClient {
     return this.callToolChecked("delete_context", { context_id: contextId });
   }
 
-  /** Update an existing context's settings. */
+  /**
+   * Update an existing context's settings.
+   *
+   * With `storeTurns` (memory-cloud v0.193.0+, #3091) the reply can be a
+   * notice instead of a success: `storeTurns: true` without a current
+   * `storeTurnsAck` returns `{status: "notice", notice, notice_version,
+   * message}` ({@link StoreTurnsNoticeReply}) and nothing in the call is
+   * applied. Check `result.status === "notice"`, show the notice to the
+   * person and call again with `storeTurnsAck` only once they agree. A
+   * success with `storeTurns` carries `store_turns` (the
+   * {@link StoreTurnsBlock}, while on) and, when the lane was turned on with
+   * it, `also_changed: ["user_facts_lane"]`.
+   *
+   * @throws Error before any request when `storeTurnsAck` is set without
+   *   `storeTurns: true`.
+   * @throws KaguraError with `code` `"conflict"` and `details.reason` for a
+   *   `store_turns` refusal (`store_turns_private_only`,
+   *   `store_turns_share_key`, `store_turns_mark_off`,
+   *   `store_turns_changed`), or for making public / giving a resource id
+   *   to a context that stores turns or still holds stored turns
+   *   (`store_turns_on`, `stored_turns_remain`).
+   * @throws KaguraFeatureNotAvailableError when the deployment or the plan
+   *   does not allow `store_turns`.
+   * @throws KaguraPermissionError when the caller is not the context owner
+   *   or a workspace owner/admin, or uses an agent credential to change
+   *   `store_turns`.
+   */
   async updateContext(options: UpdateContextOptions): Promise<ToolResult> {
+    if (isSet(options.storeTurnsAck) && options.storeTurns !== true) {
+      throw new Error("storeTurnsAck is sent together with storeTurns: true");
+    }
     const args: Record<string, unknown> = { context_id: options.contextId };
     if (options.displayName !== undefined) {
       args.display_name = options.displayName;
@@ -4709,6 +4939,12 @@ export class KaguraClient {
     }
     if (options.isLocked !== undefined) {
       args.is_locked = options.isLocked;
+    }
+    if (isSet(options.storeTurns)) {
+      args.store_turns = options.storeTurns;
+    }
+    if (isSet(options.storeTurnsAck)) {
+      args.store_turns_ack = options.storeTurnsAck;
     }
     return this.callToolChecked("update_context", args);
   }
@@ -4948,14 +5184,87 @@ export class KaguraClient {
   }
 
   /**
+   * Read a context's `store_turns` setting (memory-cloud v0.193.0+, #3091):
+   * REST `GET /api/v1/contexts/{id}/store-turns`, read access to the
+   * context. Returns whether it is on and in effect (`send`), the retention
+   * periods, the count of stored turns, whether this caller could turn it
+   * on now (`can_change` / `disabled_reason`) and the notice with its
+   * version ({@link StoreTurns}). For the per-session check of a client that
+   * sends turns, read `context.store_turns` of {@link getContextInfo} or
+   * {@link bootstrap} instead.
+   *
+   * @throws KaguraNotFoundError when the context does not exist or the
+   *   caller cannot reach it; a server before v0.193.0 has no such route
+   *   and answers the same 404.
+   * @throws KaguraResponseError when the body is not a `StoreTurns`
+   *   (operation `KaguraClient.get_store_turns`).
+   */
+  async getStoreTurns(contextId: string): Promise<StoreTurns> {
+    return this.storeTurnsRequest("GET", contextId, "KaguraClient.get_store_turns");
+  }
+
+  /**
+   * Change a context's `store_turns` setting or its retention period
+   * (memory-cloud v0.193.0+, #3091): REST `PUT
+   * /api/v1/contexts/{id}/store-turns`. The context owner or a workspace
+   * owner/admin, with a user credential (an agent credential is refused).
+   * Only the options given are sent; `turnRetentionDays: null` is sent as
+   * `null` (the reset), `undefined` is not sent.
+   *
+   * Turning it on (`enabled: true`) needs `ack` equal to the current
+   * notice's `notice_version`: show the notice (from {@link getStoreTurns},
+   * or the {@link KaguraStoreTurnsNoticeError} a call without `ack` throws)
+   * to the person, and send `ack` only once they agree. Never acknowledge
+   * on their behalf or from unattended code. Turning it on also turns the
+   * context's user facts lane on (`also_changed: ["user_facts_lane"]`);
+   * turning it off deletes nothing. Sending the stored value changes
+   * nothing. Returns the setting after the change.
+   *
+   * @throws Error before any request: neither `enabled` nor
+   *   `turnRetentionDays` is given, or `turnRetentionDays` is not a whole
+   *   number from 1 to 365 (or `null`).
+   * @throws KaguraStoreTurnsNoticeError when turning it on without a
+   *   current `ack` (`409`, `reason` `store_turns_notice_required`).
+   * @throws KaguraFeatureNotAvailableError when the deployment or the plan
+   *   does not allow it (`403 FEAT-001`, `gate` `deployment` or `plan`).
+   * @throws KaguraPermissionError when the caller is not the context owner
+   *   or a workspace owner/admin, or uses an agent credential (`403`).
+   * @throws KaguraError with `code` `"RES-002"` and `details.reason`
+   *   `store_turns_private_only`, `store_turns_share_key`,
+   *   `store_turns_mark_off` or `store_turns_changed` for another refusal
+   *   (`409`).
+   * @throws KaguraNotFoundError when the context does not exist or the
+   *   caller cannot reach it, and on a server before v0.193.0.
+   */
+  async setStoreTurns(options: SetStoreTurnsOptions): Promise<StoreTurns> {
+    const body: Record<string, unknown> = {};
+    if (isSet(options.enabled)) {
+      body.enabled = options.enabled;
+    }
+    if (isSet(options.ack)) {
+      body.ack = options.ack;
+    }
+    if (options.turnRetentionDays !== undefined) {
+      const days = options.turnRetentionDays;
+      if (days !== null && !(Number.isInteger(days) && days >= 1 && days <= 365)) {
+        throw new Error(`turnRetentionDays must be a whole number from 1 to 365, or null; got ${pyRepr(days)}`);
+      }
+      body.turn_retention_days = days;
+    }
+    if (!("enabled" in body) && !("turn_retention_days" in body)) {
+      throw new Error("setStoreTurns needs enabled, turnRetentionDays or both");
+    }
+    return this.storeTurnsRequest("PUT", options.contextId, "KaguraClient.set_store_turns", body);
+  }
+
+  /**
    * Update a context's search configuration: hybrid weights, reranker,
    * reinforce re-rank, query routing, content chunks (v0.110.0+), fusion
-   * (v0.178.0+) and the user facts lane (v0.184.0+). The recall LLM
-   * selector switch (`llmSelectorEnabled`, v0.115.0+) is deprecated: no
-   * effect from v0.191.0. Weights must sum to 1.0 (±0.01). The
-   * weights, `fetchFactor` and the reranker settings need context editor or
-   * above; `contentChunksEnabled` and `llmSelectorEnabled` need the context
-   * owner or a workspace owner/admin, and so does `userFactsLane` while the
+   * (v0.178.0+), the user facts lane (v0.184.0+) and the user-fact mark
+   * setting (v0.193.0+). Weights must sum to 1.0 (±0.01). The weights,
+   * `fetchFactor` and the reranker settings need context editor or above;
+   * `contentChunksEnabled` and `userFactMark` need the context owner or a
+   * workspace owner/admin, and so does `userFactsLane` while the
    * deployment marks memories about the user (v0.189.0+). Omitted fields
    * keep their current values. Read the stored `*_enabled` flag in
    * `config`, never the `*_effective` one, before writing it back: echoing
@@ -4963,22 +5272,32 @@ export class KaguraClient {
    * (v0.178.0+): read `fusion`, never `fusion_effective`, whose resolved
    * value would pin the setting and drop `auto`.
    *
+   * The recall LLM selector switch (`llm_selector_enabled`) is gone from
+   * this SDK (memory-cloud#3077): it is never sent, and an option of that
+   * name is ignored. memory-cloud from v0.115.0 to v0.190.x still acts on
+   * the stored flag (v0.191.0 stores it with no effect, v0.192.0 refuses
+   * the MCP argument); switch it there in the web UI or over REST.
+   *
    * The result echoes the whole configuration after the update under
    * `config`. That is the only place the reinforce and routing fields
    * come back: {@link getContextInfo}'s `search_config` leaves them out.
    *
    * @throws KaguraPermissionError when the caller may not write to the
    *   context (`requiredRole` is `null`), or may not change
-   *   `contentChunksEnabled` / `llmSelectorEnabled`, or `userFactsLane`
-   *   while the deployment marks memories about the user (memory-cloud
-   *   v0.189.0+) (`requiredRole` `"owner"`).
+   *   `contentChunksEnabled` or `userFactMark` (memory-cloud v0.193.0+),
+   *   or `userFactsLane` while the deployment marks memories about the
+   *   user (v0.189.0+) (`requiredRole` `"owner"`).
    * @throws KaguraNotFoundError when the context does not exist or the
    *   caller cannot reach it (`context_not_found`, memory-cloud v0.126.0+;
    *   older servers answered `permission_denied`).
    * @throws KaguraError with `code` `"invalid_search_config"` for a value
    *   the server refuses (weights that do not sum to 1.0, an unknown
-   *   `fusion`), or `"invalid_argument"` for `fusion` on a server from
-   *   v0.82.0 to v0.177.x (one before v0.82.0 ignores it).
+   *   `fusion` or `userFactMark`), or `"invalid_argument"` for `fusion` on
+   *   a server from v0.82.0 to v0.177.x and for `userFactMark` on one from
+   *   v0.82.0 to v0.192.x (one before v0.82.0 ignores both), or `"conflict"`
+   *   with `details.reason` `"store_turns_on"` for `userFactsLane: false` or
+   *   `userFactMark: "off"` while the context stores conversation turns
+   *   (memory-cloud v0.193.0+, #3091).
    */
   async updateSearchConfig(
     options: UpdateSearchConfigOptions,
@@ -5017,22 +5336,14 @@ export class KaguraClient {
     if (isSet(options.contentChunksEnabled)) {
       args.content_chunks_enabled = options.contentChunksEnabled;
     }
-    if (isSet(options.llmSelectorEnabled)) {
-      // Deprecated (memory-cloud#3077): still sent when the caller sets it,
-      // so an older server can still switch the selector off; never sent
-      // otherwise, so a server that has removed the argument sees no call
-      // it refuses.
-      if (!this.llmSelectorWarned) {
-        this.llmSelectorWarned = true;
-        this.warn(LLM_SELECTOR_DEPRECATION);
-      }
-      args.llm_selector_enabled = options.llmSelectorEnabled;
-    }
     if (isSet(options.fusion)) {
       args.fusion = options.fusion;
     }
     if (isSet(options.userFactsLane)) {
       args.user_facts_lane = options.userFactsLane;
+    }
+    if (isSet(options.userFactMark)) {
+      args.user_fact_mark = options.userFactMark;
     }
     const result = await this.callToolChecked("update_search_config", args);
     return result as ToolResult & { config: SearchConfig };
@@ -5191,6 +5502,9 @@ export class KaguraClient {
         validateBound(label, bound, limit);
         params[key] = bound;
       }
+    }
+    if (isSet(options.includeTurns)) {
+      params.include_turns = options.includeTurns;
     }
     return this.restGet<MemoryListResponse>("/api/v1/memory/list", params);
   }
@@ -5452,6 +5766,9 @@ export class KaguraClient {
       }
       args.format = format;
     }
+    if (isSet(options.includeTurns)) {
+      args.include_turns = options.includeTurns;
+    }
     const result = await this.callToolChecked("bootstrap", args);
     const read = readModel(result, BOOTSTRAP_RESPONSE, "bootstrap");
     let reply = withReadableNotices(
@@ -5462,6 +5779,17 @@ export class KaguraClient {
     // Absent (`?guardrails=off`) stays absent.
     if (read.guardrails === null && isSet(result.guardrails)) {
       reply = rewritten(reply, { ...reply, guardrails: null });
+    }
+    // The stored-turn block (v0.193.0+), fail-open as well: one the model
+    // cannot read is null, which a client reads as "do not send".
+    const readContext = read.context as Record<string, unknown> | null | undefined;
+    if (
+      isRecord(readContext) &&
+      readContext.store_turns === null &&
+      isRecord(reply.context) &&
+      isSet(reply.context.store_turns)
+    ) {
+      reply = rewritten(reply, { ...reply, context: { ...reply.context, store_turns: null } });
     }
     return retainModelDump(reply, BOOTSTRAP_RESPONSE, read) as unknown as BootstrapResponse;
   }
@@ -5516,6 +5844,9 @@ export class KaguraClient {
     if (isSet(options.byMe)) {
       args.by_me = options.byMe;
     }
+    if (isSet(options.includeTurns)) {
+      args.include_turns = options.includeTurns;
+    }
     if (isSet(options.maxChars)) {
       args.max_chars = validateMaxChars(options.maxChars);
     }
@@ -5555,6 +5886,15 @@ export class KaguraClient {
     const args: Record<string, unknown> = { context_id: options.contextId };
     if (isSet(options.filters)) {
       args.filters = options.filters;
+    }
+    if (isSet(options.includeTurns)) {
+      // memory-cloud v0.193.0 (#3091): a filter key, merged into a copy of
+      // `filters`, never beside the same key there.
+      const filters = options.filters;
+      if (isRecord(filters) && Object.prototype.hasOwnProperty.call(filters, "include_turns")) {
+        throw new Error("includeTurns and filters.include_turns are the same filter; give one of them");
+      }
+      args.filters = { ...(isRecord(filters) ? filters : {}), include_turns: options.includeTurns };
     }
     if (isSet(options.orderBy)) {
       args.order_by = options.orderBy;

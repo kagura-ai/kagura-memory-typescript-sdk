@@ -556,6 +556,45 @@ export class KaguraFeatureNotAvailableError extends KaguraError {
     this.requiredPlanDisplay = options.requiredPlanDisplay ?? null;
     this.currentPlan = options.currentPlan ?? null;
   }
+
+  /**
+   * Why a write of a stored conversation turn was refused (memory-cloud
+   * v0.193.0+, #3091): the context stores turns, but turn storage is
+   * paused, `"deployment"` (the deployment's switch, its retention job or
+   * its user-fact mark is off) or `"plan"` (the workspace's plan no longer
+   * includes the user-fact mark). Nothing was stored. A client that sends
+   * turns stops for the session on it, without retrying. `null` for any
+   * other refusal. Read from {@link details}.
+   */
+  get storeTurnsPaused(): string | null {
+    return strDetail(this.details, "store_turns_paused");
+  }
+}
+
+/**
+ * Turning a context's `store_turns` on over REST needs the acknowledgement
+ * of a notice (memory-cloud v0.193.0+, #3091): `setStoreTurns({ enabled:
+ * true })` without `ack`, or with an `ack` that is not the current notice's
+ * version, answers `409` with `reason` `store_turns_notice_required` and
+ * changes nothing.
+ *
+ * Show {@link notice} to the person who owns the context; only once they
+ * agree, call again with `ack` set to {@link noticeVersion}. Never send the
+ * acknowledgement on the person's behalf. The MCP `update_context` tool
+ * answers the same case as a reply with `status: "notice"`, not as an
+ * error (see `KaguraClient.updateContext`).
+ */
+export class KaguraStoreTurnsNoticeError extends KaguraError {
+  /** The notice to show before turning the setting on; `""` when the server sent none. */
+  readonly notice: string;
+  /** The version to send back as `ack`; `""` when the server sent none. */
+  readonly noticeVersion: string;
+
+  constructor(message: string, notice: string, noticeVersion: string, options?: KaguraErrorOptions) {
+    super(message, options);
+    this.notice = notice;
+    this.noticeVersion = noticeVersion;
+  }
 }
 
 /**

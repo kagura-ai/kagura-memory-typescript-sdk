@@ -26,7 +26,7 @@ The audit test also checks that no registered command escapes this comparison.
 | `auth status` | Usage/description wording. |
 | `auth token` | Usage/description wording. |
 | `context list` | Usage/description wording; option text, metavar, default wording, or switch grouping: `--workspace-id TEXT` (#154). |
-| `context search-config` | Usage/description wording; option text, metavar, default wording, or switch grouping: `--fusion [auto\|rrf\|weighted]` (#154), `--user-facts-lane`, `--no-user-facts-lane` (memory-cloud#3014), `--rerank`, `--no-rerank`, `--content-chunks`, `--no-content-chunks`, `--llm-selector`, `--no-llm-selector` (deprecated, memory-cloud#3077), `--rerank / --no-rerank`, `--content-chunks / --no-content-chunks`, `--llm-selector / --no-llm-selector`. |
+| `context search-config` | Usage/description wording; option text, metavar, default wording, or switch grouping: `--fusion [auto\|rrf\|weighted]` (#154), `--user-facts-lane`, `--no-user-facts-lane` (memory-cloud#3014), `--user-fact-mark [auto\|off]` (memory-cloud#3095, #166), `--rerank`, `--no-rerank`, `--content-chunks`, `--no-content-chunks`, `--rerank / --no-rerank`, `--content-chunks / --no-content-chunks`; `--llm-selector / --no-llm-selector` removed (memory-cloud#3077, #162). |
 | `context update` | option text, metavar, default wording, or switch grouping: `--lock`, `--unlock`, `--lock / --unlock`. |
 | `edge create` | Usage/description wording; option text, metavar, default wording, or switch grouping: `--type TEXT`, `--weight FLOAT`, `--confidence FLOAT`. |
 | `edge list` | option text, metavar, default wording, or switch grouping: `--min-weight FLOAT`. |
@@ -92,14 +92,19 @@ memories about the user, and the command description adds that the two switches 
 context owner or a workspace owner/admin and that sending the stored value
 is a no-op.
 
-`context search-config --llm-selector / --no-llm-selector` are deprecated
-from memory-cloud v0.191.0, which no longer runs the recall LLM selector
-(memory-cloud#3077, #162). Their help and the command description say so,
-the description no longer says the selector is gated by plan, and the
-Python CLI 0.44.0's `--no-llm-selector` example is dropped; the page is
-fixed in the exception fixture. Given, either flag is still sent and the
-command prints a deprecation note on stderr, which the Python CLI 0.44.0
-does not.
+`context search-config --user-fact-mark [auto|off]` (memory-cloud v0.193.0,
+#3095, #166) sets the context's user-fact mark; it is newer than the oracle,
+and its help, the description paragraph about it and the
+`--user-facts-lane --user-fact-mark off` example are fixed in the exception
+fixture. The description now gives the `--user-facts-lane` owner rule a
+paragraph of its own.
+
+`context search-config --llm-selector / --no-llm-selector` are removed
+(memory-cloud v0.192.0 removed the recall LLM selector, memory-cloud#3077,
+#162): the page no longer lists them, the description no longer mentions the
+selector, and the Python CLI 0.44.0's `--no-llm-selector` example is dropped;
+the page is fixed in the exception fixture. Given, either is an unknown
+option (exit 2), where the Python CLI 0.44.0 sends `llm_selector_enabled`.
 
 `recall --order [relevance|date]` (memory-cloud v0.182.0, #3004) is the
 Python CLI's option of the same name, also newer than the oracle; its help
