@@ -22,7 +22,6 @@ import {
   LIST_CONTEXTS_DETAILS_MAX_LIMIT,
   LIST_CONTEXTS_MAX_LIMIT,
   normalizeNameContains,
-  type KaguraClientOptions,
 } from "../../client.js";
 import { pyStrip, uuidOrNone } from "../../pyCompat.js";
 import { pyRepr } from "../../python.js";
@@ -343,12 +342,10 @@ const searchConfig: Command = {
     "  Weights must sum to 1.0. The weights and reranker settings need context\n" +
     "  editor access; --content-chunks needs the context owner or a workspace\n" +
     "  owner/admin, and where the deployment gates it by plan, the plan's feature\n" +
-    "  and a free slot. --llm-selector and --no-llm-selector are deprecated: no\n" +
-    "  effect from server v0.191.0, which no longer runs the recall LLM selector;\n" +
-    "  given, they are still sent, with a note on stderr. While the deployment\n" +
-    "  marks memories about the user (server v0.189.0+), --user-facts-lane and\n" +
-    "  --no-user-facts-lane need the context owner or a workspace owner/admin;\n" +
-    "  sending the stored value is a no-op.\n\n" +
+    "  and a free slot. While the deployment marks memories about the user\n" +
+    "  (server v0.189.0+), --user-facts-lane and --no-user-facts-lane need the\n" +
+    "  context owner or a workspace owner/admin; sending the stored value is a\n" +
+    "  no-op.\n\n" +
     examples(
       "context search-config CTX_UUID --semantic 0.5 --bm25 0.5",
       "context search-config CTX_UUID --rerank --reranker voyage",
@@ -366,9 +363,10 @@ const searchConfig: Command = {
       { name: "no-rerank", type: "switch", help: "Disable reranking" },
       RERANKER,
       { name: "reranker-model", type: "value", help: "Reranker model name" },
-      // Python's `--content-chunks/--no-content-chunks` and
-      // `--llm-selector/--no-llm-selector` are one option each with
-      // `default=None`; here two switches each, resolved by `pairedFlag`.
+      // Python's `--content-chunks/--no-content-chunks` is one option with
+      // `default=None`; here two switches, resolved by `pairedFlag`. Its
+      // `--llm-selector/--no-llm-selector` (the recall LLM selector,
+      // removed by memory-cloud v0.192.0, #3077) has no counterpart here.
       {
         name: "content-chunks",
         type: "switch",
@@ -378,19 +376,6 @@ const searchConfig: Command = {
           "(server v0.110.0+)",
       },
       { name: "no-content-chunks", type: "switch", help: "Turn content chunk vectors off (deletes the chunks)" },
-      {
-        name: "llm-selector",
-        type: "switch",
-        help:
-          "Deprecated: no effect from server v0.191.0. Before it, let recall send summaries " +
-          "and content to the deployment's judge model to keep the results that answer the " +
-          "query. Context owner or workspace owner/admin only (server v0.115.0+)",
-      },
-      {
-        name: "no-llm-selector",
-        type: "switch",
-        help: "Deprecated: no effect from server v0.191.0. Turn the recall LLM selector off",
-      },
       FUSION,
       {
         name: "user-facts-lane",
@@ -425,12 +410,6 @@ const searchConfig: Command = {
       args.flags.has("no-content-chunks"),
       ["--content-chunks", "--no-content-chunks"],
     );
-    const llmSelectorEnabled = pairedFlag(
-      args.flags.has("llm-selector"),
-      args.flags.has("no-llm-selector"),
-      ["--llm-selector", "--no-llm-selector"],
-    );
-
     const userFactsLane = pairedFlag(
       args.flags.has("user-facts-lane"),
       args.flags.has("no-user-facts-lane"),
@@ -448,7 +427,6 @@ const searchConfig: Command = {
       ...(rerankerProvider !== undefined ? { rerankerProvider } : {}),
       ...(rerankerModel !== undefined ? { rerankerModel } : {}),
       ...(contentChunksEnabled !== undefined ? { contentChunksEnabled } : {}),
-      ...(llmSelectorEnabled !== undefined ? { llmSelectorEnabled } : {}),
       ...(fusion !== undefined ? { fusion } : {}),
       ...(userFactsLane !== undefined ? { userFactsLane } : {}),
     };
@@ -466,15 +444,8 @@ const searchConfig: Command = {
       }
     }
 
-    // The client's warnings (here: the deprecation note for the selector
-    // flags, memory-cloud#3077) go to this command's stderr.
-    const warnOnStderr = {
-      ...deps,
-      makeClient: (options: KaguraClientOptions) =>
-        deps.makeClient({ ...options, warn: (message: string) => deps.writeError(message) }),
-    };
     return runClientCommand(
-      warnOnStderr,
+      deps,
       undefined,
       (client) => client.updateSearchConfig({ contextId, ...patch }),
       { needsContext: false },

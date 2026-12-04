@@ -80,7 +80,7 @@ export interface ServerFeatures {
    *
    * @deprecated No effect from memory-cloud 0.191.0 (memory-cloud#3077):
    * recall no longer runs the selector, the plan gate is gone and the flag
-   * is always `false`. A later server release removes it.
+   * is always `false`; memory-cloud v0.192.0 no longer sends it.
    */
   llm_selector_require_plan?: boolean;
   /**
@@ -205,15 +205,13 @@ export interface UsageInfo {
  * are always absent from `ContextDetail.search_config`; read them from
  * that echo instead.
  *
- * The content-chunk and LLM-selector fields are absent (`null` in the
- * Python SDK's model) when the reply did not carry them: a server older
- * than the field, or a surface that does not send it. At memory-cloud
- * v0.142.0 `getContextInfo` sends `llm_selector_enabled` /
- * `llm_selector_effective` only; `updateSearchConfig` returns both
- * `*_enabled` / `*_effective` pairs in its `config`. The `llm_selector_*`
- * fields are deprecated: from memory-cloud v0.191.0 (#3077) the selector
- * no longer runs, they keep fixed values, and a later server release
- * removes them; a reply without them reads too. From memory-cloud
+ * The content-chunk fields are absent (`null` in the Python SDK's model)
+ * when the reply did not carry them: a server older than the field, or a
+ * surface that does not send it. The recall LLM selector's
+ * `llm_selector_*` keys (memory-cloud v0.115.0 to v0.191.x; removed in
+ * v0.192.0, #3077) are no longer fields of this model: a reply from an
+ * older server that still carries them reads as before, and the model
+ * dumps of the CLI leave them out. From memory-cloud
  * v0.178.0 (#2980) both replies also carry `fusion` and `fusion_effective`,
  * from v0.184.0 (#3014) `user_facts_lane` and from v0.190.0 (#3076)
  * `user_fact_mark_state` (each absent from an older server).
@@ -273,55 +271,6 @@ export interface SearchConfig {
   content_chunks_backfill_pending?: number | null;
   /** Where content goes with chunks on: `openai` or `self_hosted` (v0.112.0+). */
   embedding_provider?: string | null;
-  /**
-   * The stored recall LLM-selector opt-in (v0.115.0+, #2144): before
-   * memory-cloud v0.191.0 an MCP `recall` could send the context's
-   * summaries and attached content to the deployment's judge model. From
-   * v0.191.0 the stored value is still reported and has no effect.
-   *
-   * @deprecated No effect from memory-cloud 0.191.0 (memory-cloud#3077): the
-   * recall LLM selector no longer runs. A later server release removes it.
-   */
-  llm_selector_enabled?: boolean | null;
-  /**
-   * Whether recall acts on it — the plan, where the deployment gates it
-   * (v0.115.0+); always `false` from memory-cloud v0.191.0.
-   *
-   * @deprecated No effect from memory-cloud 0.191.0 (memory-cloud#3077): the
-   * recall LLM selector no longer runs. A later server release removes it.
-   */
-  llm_selector_effective?: boolean | null;
-  /**
-   * The plan's `max_llm_selector_contexts`; `null` when not gated by plan
-   * (always `null` on REST from memory-cloud v0.191.0).
-   *
-   * @deprecated No effect from memory-cloud 0.191.0 (memory-cloud#3077): the
-   * recall LLM selector no longer runs. A later server release removes it.
-   */
-  llm_selector_limit?: number | null;
-  /**
-   * Contexts of the workspace with the selector on (always `0` on REST
-   * from memory-cloud v0.191.0).
-   *
-   * @deprecated No effect from memory-cloud 0.191.0 (memory-cloud#3077): the
-   * recall LLM selector no longer runs. A later server release removes it.
-   */
-  llm_selector_in_use?: number | null;
-  /**
-   * `plan`, `cap` or `permission`; from memory-cloud v0.191.0 only
-   * `permission` or `null`.
-   *
-   * @deprecated No effect from memory-cloud 0.191.0 (memory-cloud#3077): the
-   * recall LLM selector no longer runs. A later server release removes it.
-   */
-  llm_selector_disabled_reason?: string | null;
-  /**
-   * Whether the caller may change the stored value.
-   *
-   * @deprecated No effect from memory-cloud 0.191.0 (memory-cloud#3077): the
-   * recall LLM selector no longer runs. A later server release removes it.
-   */
-  llm_selector_can_change?: boolean | null;
   /**
    * The stored hybrid fusion choice (memory-cloud v0.178.0+, #2980):
    * `auto` (the default, also for a context that never set it), `rrf` or

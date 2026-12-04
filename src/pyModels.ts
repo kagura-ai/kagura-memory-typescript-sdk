@@ -985,12 +985,9 @@ export const SEARCH_CONFIG: Model = {
     optional("content_chunks_supported", nullable("bool")),
     optional("content_chunks_backfill_pending", nullable("int")),
     optional("embedding_provider", nullable("str")),
-    optional("llm_selector_enabled", nullable("bool")),
-    optional("llm_selector_effective", nullable("bool")),
-    optional("llm_selector_limit", nullable("int")),
-    optional("llm_selector_in_use", nullable("int")),
-    optional("llm_selector_disabled_reason", nullable("str")),
-    optional("llm_selector_can_change", nullable("bool")),
+    // The recall LLM selector's six `llm_selector_*` fields stood here
+    // (memory-cloud v0.115.0 to v0.191.x, removed in v0.192.0, #3077): no
+    // longer read, so an older server's keys are dropped like any unknown key.
     // memory-cloud v0.178.0 (#2980): plain strings, so a newer value passes;
     // left out when absent, so an older server's reply dumps as before.
     whenSent("fusion", nullable("str")),

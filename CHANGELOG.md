@@ -6,6 +6,28 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Removed
+
+- **The recall LLM selector switch** (memory-cloud v0.192.0,
+  memory-cloud#3077, #162; step 2 of 2, deprecated in 0.23.0).
+  memory-cloud v0.192.0 removed the selector: `update_search_config` over
+  MCP refuses `llm_selector_enabled` with `invalid_argument`, naming it as
+  removed, and changes nothing. `UpdateSearchConfigOptions.llmSelectorEnabled`,
+  its once-per-client warning and `kagura-memory context search-config
+  --llm-selector / --no-llm-selector` are gone: the SDK never sends the
+  argument, an option of that name from untyped code is ignored, and the
+  two flags are unknown options (exit 2). memory-cloud v0.115.0 to v0.190.x
+  still act on the stored flag (v0.191.0 keeps it with no effect); this SDK
+  release can no longer set it there, so use the web UI or REST. The six
+  `SearchConfig.llm_selector_*` fields are removed from the type and from
+  the CLI's model dumps (`kagura-memory bootstrap` no longer prints them as
+  `null`). A reply from an older server that still carries them reads as
+  before: `getContextInfo` and `updateSearchConfig` return it as sent, and
+  the model reading drops the keys as unknown ones.
+  `ServerFeatures.llm_selector_require_plan`, `RecallSelector`,
+  `RecallResponse.selector` and `RecallResult.spans` stay, deprecated, for
+  replies from servers before v0.191.0 / v0.192.0.
+
 ## [0.23.0] - 2026-12-02
 
 Catches up with memory-cloud 0.185.0 – 0.191.0 (the user-fact mark's
