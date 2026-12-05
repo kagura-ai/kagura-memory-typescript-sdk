@@ -501,6 +501,9 @@ export const MEMBER_API_KEY: Model = {
     optional("default_context_name", nullable("str")),
     optional("agent_id", nullable("str")),
     optional("connector_id", nullable("str")),
+    // memory-cloud v0.196.0 (#3116). Left out when an older server does not
+    // send it, so the model dumps stay those of the Python CLI 0.44.0 there.
+    whenSent("issued_by_other", "bool"),
   ],
 };
 

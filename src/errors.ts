@@ -464,6 +464,13 @@ export class KaguraContextNotInAccessListError extends KaguraContextError {}
  * The gate fields are `null` unless the server sent them. `gate` is
  * `"quota"` on every typed cap, whether or not a higher tier raises it:
  * with a `gate`, an upgrade helps only when `requiredPlan` is non-null.
+ * From memory-cloud v0.196.0 (#3111) `requiredPlan` is the first plan
+ * above the workspace's that holds the request with the add-ons the
+ * workspace keeps, so it can name a lower plan than before, and it is
+ * `null` on the top plan and whenever no plan holds the request: read
+ * `null` as "no plan lifts this", and never derive a plan from the cap.
+ * A plan without file storage refuses every upload with `quotaType`
+ * `"storage_bytes"` and `limit` `0`.
  * With no `gate` — a server older than v0.75.0, or the SDK's own
  * context-limit pre-check, which knows only `quotaType`, `current` and
  * `limit` — a `null` `requiredPlan` means the plan is unknown, not that no

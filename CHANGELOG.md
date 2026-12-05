@@ -35,6 +35,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   of the model when an older server does not send it.
   `StoreTurns.disabled_reason` may read `"web_session"` (an API key or OAuth
   token that could otherwise turn it on), and `notice_version` is `"3"`.
+- `MemberAPIKey.issued_by_other` (memory-cloud v0.196.0 or later,
+  memory-cloud#3116, #172): the key was issued by an account other than its
+  holder (a key a workspace owner minted with `mintMemberKey`); such a key
+  acts as a member at most, reaches none of the holder's private contexts
+  and administers nothing. Read from `mintMemberKey` and `listMemberKeys`,
+  printed by `kagura-memory auth list-keys --json`, and left out when an
+  older server does not send it.
 
 ### Changed
 
@@ -45,6 +52,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `SetStoreTurnsOptions.enabled` too; `true` from untyped code throws
   before any request. Turning the setting off, reading it and setting the
   retention period are unchanged.
+- Docs (memory-cloud v0.196.0, memory-cloud#3111 / #3112, #172):
+  `KaguraQuotaError.requiredPlan` is the plan the server names, as sent;
+  from v0.196.0 it can be a lower plan than before and is `null` on the top
+  plan and whenever no plan holds the request (the SDK derives no plan of
+  its own). A plan without file storage refuses an upload with `quotaType`
+  `"storage_bytes"` and `limit` `0`. Checked against memory-cloud up to
+  v0.196.0; `docs/compatibility.md` has the 0.25.0 record.
 
 ### Removed
 

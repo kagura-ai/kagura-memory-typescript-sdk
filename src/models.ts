@@ -2319,6 +2319,16 @@ export interface WorkspaceInvitation {
  * context: the agent's default binding applies). `connector_id`
  * (v0.129.0+, #2299) is set when the key is a connector's shared key. All
  * four are `null` for an ordinary key and on older servers.
+ *
+ * `issued_by_other` (memory-cloud v0.196.0+, #3116) is `true` when the key
+ * was issued by an account other than its holder, such as a key a
+ * workspace owner minted for a member with
+ * `WorkspaceClient.mintMemberKey`. Such a key acts as a member at most and
+ * reaches none of the holder's private contexts (they answer not found),
+ * and owner-only or workspace administration operations refuse it (`403`
+ * / `permission_denied`); the holder can revoke it, and a key the holder
+ * regenerates is the holder's own again. Absent when an older server
+ * does not send it.
  */
 export interface MemberAPIKey {
   id: number | string;
@@ -2342,6 +2352,7 @@ export interface MemberAPIKey {
   default_context_name?: string | null;
   agent_id?: string | null;
   connector_id?: string | null;
+  issued_by_other?: boolean;
 }
 
 /**

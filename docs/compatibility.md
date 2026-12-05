@@ -1,5 +1,96 @@
 # SDK ↔ memory-cloud Compatibility
 
+## 0.25.0
+
+**Min memory-cloud:** 0.75.0 — checked against memory-cloud up to **0.196.0** (parity target: the Python SDK and CLI 0.44.0, checked up to 0.142.0; the new surface follows memory-cloud's own contract at 0.196.0).
+
+### What memory-cloud 0.194.0 – 0.196.0 changed for this SDK
+
+The server source and schema fixtures at `v0.193.0` and `v0.196.0` were
+compared with this SDK
+([#170](https://github.com/kagura-ai/kagura-memory-typescript-sdk/issues/170),
+[#171](https://github.com/kagura-ai/kagura-memory-typescript-sdk/issues/171),
+[#172](https://github.com/kagura-ai/kagura-memory-typescript-sdk/issues/172)).
+The OpenAPI snapshot adds two REST operations (`GET
+/api/v1/contexts/{id}/search-config/diagnosis` and `PUT
+/api/v1/admin/plans/workspaces/{workspace_id}/eligible-on-grant`) and
+removes none; it adds the schemas `AdminEligibleOnGrantResponse`,
+`AdminUpdateEligibleOnGrantRequest` and the five `SearchDiagnosis*`
+schemas, and these properties: `unjudged_count`, `unjudged_hold_days` and
+`can_turn_off` on `StoreTurnsResponse`; `issued_by_other` on
+`APIKeyResponse`, `APIKeyCreateResponse` and `MemberAPIKeyResponse`;
+`status` on `RegenerateAPIKeyResponse` and `RegenerateOAuthSecretResponse`;
+`kmc_api_key_returned` on `RotateKmcKeyResponse`; `eligible_on_grant` on
+`AdminWorkspacePlanInfo` and `WorkspaceQuotaDetail`; and
+`old_eligible_on_grant` / `new_eligible_on_grant` on `PlanChangeAuditEntry`.
+The MCP tool schema fixture adds no tool and removes none: `update_context`
+drops `store_turns_ack`. The changes this SDK acts on are covered by
+contract tests with mocked transports; no call was made through this SDK to
+a live server for this release.
+
+Per-surface floor: **0.194.0** `StoreTurns.unjudged_count` /
+`unjudged_hold_days` and `ContextStats.turns_unjudged`; **0.195.0**
+`KaguraStoreTurnsOffError`, `RememberBatchItemResult.reason`
+(`store_turns_off`), `StoreTurns.can_turn_off` and the `web_session` value
+of `StoreTurns.disabled_reason`; **0.196.0** `MemberAPIKey.issued_by_other`.
+Removed: `UpdateContextOptions.storeTurnsAck`, `SetStoreTurnsOptions.ack`,
+and the turn-on (`storeTurns: true`, `enabled: true`), which throws before
+any request. Deprecated: `KaguraStoreTurnsNoticeError`,
+`StoreTurnsNoticeReply`.
+
+| Server | Change | This SDK |
+|---|---|---|
+| 0.194.0 | `GET` / `PUT …/store-turns` add `unjudged_count` and `unjudged_hold_days`; `get_context_info` carries `stats.turns_unjudged` when above 0 ([memory-cloud#3098](https://github.com/kagura-ai/memory-cloud/issues/3098)) | `StoreTurns.unjudged_count` / `unjudged_hold_days`, `ContextStats.turns_unjudged` (below) |
+| 0.194.0 | the store_turns notice is version `"2"`; a turn-on with `ack` `"1"` gets the notice again ([memory-cloud#3098](https://github.com/kagura-ai/memory-cloud/issues/3098)) | pass through: the SDK never sent a fixed version, and from 0.25.0 sends none |
+| 0.194.0 | the turn lane of the user-fact mark, the daily catch-up job, `TURN_UNJUDGED_HOLD_DAYS`; the search diagnosis route (a browser session only: API keys and OAuth tokens get `403`) ([memory-cloud#3098](https://github.com/kagura-ai/memory-cloud/issues/3098), [memory-cloud#3101](https://github.com/kagura-ai/memory-cloud/issues/3101)) | not wrapped |
+| 0.195.0 | a `conversation` write to a context that does not store turns is refused: `remember`, `remember_batch` items and `update_memory(external_id=…)` answer `conflict` with `reason` `store_turns_off` and store nothing; the lint code `store_turns_off` is gone ([memory-cloud#3104](https://github.com/kagura-ai/memory-cloud/issues/3104)) | `KaguraStoreTurnsOffError`; the batch row's `reason` (below) |
+| 0.195.0 | an edit no longer gives a memory the type `conversation` (`store_turns_off` while the setting is off, `validation_error` while it is on); an `external_id` replacement of a stored turn must itself be a `conversation` write (`validation_error`) ([memory-cloud#3104](https://github.com/kagura-ai/memory-cloud/issues/3104)) | `KaguraStoreTurnsOffError` / `KaguraError` (`validation_error`); documented on the sending contract |
+| 0.195.0 | turning `store_turns` on needs a web session: `update_context(store_turns=true)` and `PUT …/store-turns` with an API key or OAuth token answer `permission_denied` / `403 AUTH-101`; `update_context` drops `store_turns_ack`, and its `status: "notice"` reply no longer occurs ([memory-cloud#3104](https://github.com/kagura-ai/memory-cloud/issues/3104)) | removed (below): the turn-on, `storeTurnsAck`, `ack`; `KaguraStoreTurnsNoticeError` and `StoreTurnsNoticeReply` deprecated |
+| 0.195.0 | `disabled_reason` `web_session`, the field `can_turn_off`, notice version `"3"`; turning it off is not blocked by the capacity lock or by the creator's workspace role ([memory-cloud#3104](https://github.com/kagura-ai/memory-cloud/issues/3104)) | `StoreTurns.can_turn_off`; `disabled_reason` and `notice_version` stay strings |
+| 0.195.0 | the `write` tool profile (`?profile=write`) ([memory-cloud#3107](https://github.com/kagura-ai/memory-cloud/issues/3107)) | pass through: the SDK enumerates no profile names; `?profile=` in the MCP URL is sent as given |
+| 0.195.0 | member removal and account erasure delete private contexts; `transfer_context_creator` refuses contexts with stored turns ([memory-cloud#3110](https://github.com/kagura-ai/memory-cloud/pull/3110)) | not wrapped |
+| 0.196.0 | `issued_by_other` on the key listings and the mint answer; such a key reaches none of its holder's private contexts and administers nothing ([memory-cloud#3116](https://github.com/kagura-ai/memory-cloud/pull/3116)) | `MemberAPIKey.issued_by_other` (`mintMemberKey`, `listMemberKeys`, `auth list-keys --json`) (below) |
+| 0.196.0 | the member credential regenerate routes answer `status: "revoked"` with `key` / `client_secret` `null` for another member; `RotateKmcKeyResponse.kmc_api_key` is nullable with `kmc_api_key_returned` ([memory-cloud#3116](https://github.com/kagura-ai/memory-cloud/pull/3116)) | not wrapped |
+| 0.196.0 | `required_plan` of a quota refusal counts the add-ons the workspace keeps: it can name a lower plan, and is `null` on the top plan and when no plan holds the request ([memory-cloud#3111](https://github.com/kagura-ai/memory-cloud/issues/3111)) | pass through: `requiredPlan` as sent, no plan derived (documented) |
+| 0.196.0 | a plan storage limit of 0 means no file storage: an upload is refused with `QUOTA-001`, `quota_type` `storage_bytes`, `limit: 0`; the usage API reports `limit: 0` ([memory-cloud#3112](https://github.com/kagura-ai/memory-cloud/issues/3112)) | `KaguraQuotaError.limit` `0` (documented); the storage meter is not wrapped |
+| 0.196.0 | `eligible_on_grant` on the admin plan answers and its `PUT` route; `eligible_for=kagura-public` needs it for a granted Max plan ([memory-cloud#3114](https://github.com/kagura-ai/memory-cloud/issues/3114)) | not wrapped |
+
+**Unjudged stored turns (0.194.0, #170).** `getStoreTurns` / `setStoreTurns`
+return `unjudged_count` and `unjudged_hold_days` as sent; the model leaves
+them out when an older server does not send them. `unjudged_count` says how
+many stored turns the user-fact mark has not judged yet and promises no
+judgement; `unjudged_hold_days` is how long such a turn is kept past the
+retention period where the mark runs (`0`: removed at the period).
+`ContextStats.turns_unjudged` comes from `getContextInfo`, only when above 0.
+
+**Stored turns are turned on in the web UI only (0.195.0, #171).**
+`KaguraStoreTurnsOffError` is thrown by `remember` and `updateMemory` for
+the `conflict` with `reason` `store_turns_off` (a `KaguraError` whose `code`
+stays `"conflict"`); `rememberBatch` reports it on the item's row. A client
+that sends turns stops for the session on it. The turn-on is gone:
+`UpdateContextOptions.storeTurns` and `SetStoreTurnsOptions.enabled` take
+only `false`, `true` throws before any request, and `storeTurnsAck` / `ack`
+are removed (a value from untyped code is ignored). Against memory-cloud
+0.193.0 – 0.194.x the setting is turned on in the web UI as well.
+`StoreTurns.can_turn_off` is left out of the model when an older server
+does not send it.
+
+**Keys issued by someone else (0.196.0, #172).** `MemberAPIKey.issued_by_other`
+is read from `mintMemberKey` and `listMemberKeys` and printed by
+`kagura-memory auth list-keys --json`, only when the server sends it, so the
+dumps against an older server stay those of the Python CLI 0.44.0.
+
+**Passed through with no SDK change.** The notice versions `"2"` (0.194.0)
+and `"3"` (0.195.0); the `write` tool profile (0.195.0); `required_plan`
+(0.196.0), which the SDK has always read as sent.
+
+**Not wrapped.** The search diagnosis route (0.194.0, session only); the
+member credential regenerate routes, the connector key rotation, the
+workspace usage meters and the admin plan API with `eligible_on_grant`
+(0.196.0); the Web UI changes, member removal and account erasure, the turn
+retention and catch-up jobs and their settings (0.194.0 – 0.196.0).
+`MIN_SERVER_VERSION` stays **0.75.0**.
+
 ## 0.24.0
 
 **Min memory-cloud:** 0.75.0 — checked against memory-cloud up to **0.193.0** (parity target: the Python SDK and CLI 0.44.0, checked up to 0.142.0; the new surface follows the Python SDK 0.53.0).

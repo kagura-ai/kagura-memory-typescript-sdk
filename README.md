@@ -35,7 +35,7 @@ runtime dependencies — the one optional peer dependency, for
 unless you ask for it.
 
 Targets memory-cloud **v0.75.0** (`MIN_SERVER_VERSION`) and is checked
-against memory-cloud up to **v0.193.0**; the Python SDK 0.44.0, its
+against memory-cloud up to **v0.196.0**; the Python SDK 0.44.0, its
 parity target, is checked up to v0.142.0 (v0.143.0 changes nothing a
 client sees), and its own `MIN_SERVER_VERSION` stays at an advisory
 0.17.1. `checkServerVersion()` warns, and never throws, on an older
@@ -1175,7 +1175,10 @@ revoke-key` ask first, naming the workspace, unless `--yes` (`-y`).
 once on stdout, after a warning on stderr. `list-keys` and `invite list`
 never show either; their `--json`, like `member list --json`, prints
 the Python model's fields in its order, `null` or `false` for what the
-server left out, and drops any other. A key's or invitation's `id` is
+server left out, and drops any other; a key's `issued_by_other`
+(memory-cloud v0.196.0+: issued by an account other than its holder, so it
+reaches none of the holder's private contexts and administers nothing) is
+printed only when the server sends it. A key's or invitation's `id` is
 read as the model's `int | str`, as in `WorkspaceClient.mintMemberKey`:
 the opaque `akey_…` / `winv_…` id of a memory-cloud v0.89.0+ server is
 printed as the string (a numeric string such as `"7"` stays a string),
@@ -1555,7 +1558,13 @@ The codes the SDK types, by surface:
 | `invalid_request`, `invalid_client`, `invalid_scope` (`device/authorize`) | OAuth | `KaguraAuthError`, `error_description` in the message and `details` | v0.78.0+ |
 
 A gate is read before the code, so a v0.75.0+ server's `gate` decides the
-class whatever the code. `kagura-memory` commands print, under the error
+class whatever the code. With a `gate`, `requiredPlan` is the plan the
+server names as sent: from memory-cloud v0.196.0 the first plan above the
+workspace's that holds the request with the add-ons the workspace keeps (it
+can be a lower plan than an older server named), and `null` on the top plan
+or when no plan holds it; the SDK derives no plan of its own. A plan
+without file storage refuses an upload with `quotaType` `storage_bytes` and
+`limit` `0` (v0.196.0+). `kagura-memory` commands print, under the error
 message, the reset time, the required plan, the capacity lock's cleanup
 page (unless `help` already names it), a 503's retry window, how long to
 wait for a file the malware scan holds (`The malware scan of file … has
@@ -2739,7 +2748,7 @@ CLI as `kagura-memory`: 23 of the 24 top-level commands of the Python CLI
 differ.
 
 The parity target is the Python SDK and CLI **0.44.0**, checked against
-memory-cloud up to **v0.193.0**.
+memory-cloud up to **v0.196.0**.
 
 **SDK ↔ memory-cloud compatibility.**
 [`docs/compatibility.md`](docs/compatibility.md) records, for each release

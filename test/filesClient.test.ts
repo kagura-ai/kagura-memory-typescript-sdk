@@ -704,6 +704,35 @@ describe("403 workspace hint (#115)", () => {
     expect((error as Error).message).toBe("HTTP 403");
   });
 
+  it("keeps a storage limit of 0 (a plan without file storage, memory-cloud v0.196.0+) as 0", async () => {
+    const server = new FakeServer();
+    server.routes["/api/v1/files/reserve"] = {
+      status: 429,
+      body: {
+        error: "QUOTA-001",
+        message: "Storage quota exceeded: 1025 / 0 bytes",
+        details: {
+          gate: "quota",
+          quota_type: "storage_bytes",
+          current: 1024,
+          limit: 0,
+          requested: 1,
+          required_plan: null,
+        },
+      },
+    };
+    const client = makeClient(server);
+    const error = await client
+      .upload({ contextId: WS, source: new Uint8Array([1]), filename: "a.bin" })
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(KaguraQuotaError);
+    const quota = error as KaguraQuotaError;
+    expect(quota.quotaType).toBe("storage_bytes");
+    expect(quota.limit).toBe(0);
+    expect(quota.current).toBe(1024);
+    expect(quota.requiredPlan).toBeNull();
+  });
+
   it("maps the storage cap (429 QUOTA-001) to a KaguraQuotaError payload (#40)", async () => {
     const server = new FakeServer();
     server.routes["/api/v1/files/reserve"] = {
