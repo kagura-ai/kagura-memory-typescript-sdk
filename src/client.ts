@@ -3230,6 +3230,13 @@ export class KaguraClient {
    *   `dedupe` is not `"suggest"` / `"check"` / `"off"`.
    * @throws KaguraError with `code` `"dedupe_unavailable"` when `dedupe:
    *   "check"` could not embed the summary (nothing written).
+   * @throws KaguraStoreTurnsOffError for a `conversation` write to a
+   *   context that does not store turns (memory-cloud v0.195.0+): stop
+   *   sending turns for the session.
+   * @throws KaguraError with `code` `"conflict"` and `details.reason`
+   *   `"store_turns_changed"` when a turn-off committed while this turn was
+   *   being written (memory-cloud v0.193.0+; nothing written): drop this
+   *   turn and go on.
    */
   async remember(options: RememberOptions): Promise<RememberResult> {
     const { details, observed } = checkRememberOptions(options, argNamesOf(options));
@@ -4890,8 +4897,7 @@ export class KaguraClient {
    * @throws Error before any request when `storeTurns` is `true`.
    * @throws KaguraError with `code` `"conflict"` and `details.reason` for
    *   making public / giving a resource id to a context that stores turns
-   *   or still holds stored turns (`store_turns_on`, `stored_turns_remain`),
-   *   or `store_turns_changed` when the context changed hands meanwhile.
+   *   or still holds stored turns (`store_turns_on`, `stored_turns_remain`).
    * @throws KaguraPermissionError when the caller may not change
    *   `store_turns` (not the owner, an agent credential).
    */
@@ -5210,9 +5216,6 @@ export class KaguraClient {
    *   `turnRetentionDays` is not a whole number from 1 to 365 (or `null`).
    * @throws KaguraPermissionError when the caller may not change it (not
    *   the owner, an agent credential; `403`).
-   * @throws KaguraError with `code` `"RES-002"` and `details.reason`
-   *   `store_turns_changed` when the context changed hands meanwhile
-   *   (`409`).
    * @throws KaguraNotFoundError when the context does not exist or the
    *   caller cannot reach it, and on a server before v0.193.0.
    */

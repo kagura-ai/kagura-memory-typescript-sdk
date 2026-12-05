@@ -595,7 +595,14 @@ export class KaguraFeatureNotAvailableError extends KaguraError {
  * {@link code} stays the server's (`"conflict"`), and `details.reason` is
  * `"store_turns_off"`, as on every other conflict. `rememberBatch` does
  * not throw it for an item: the item's row carries `error` `"conflict"`
- * and `reason` `"store_turns_off"`.
+ * and `reason` `"store_turns_off"` (when no item was written, as for a
+ * one-item, all-refused or atomic batch, the call throws `KaguraError`
+ * with `code` `"batch_failed"` and the rows are in `details.results`).
+ *
+ * A `conflict` with `reason` `"store_turns_changed"` (a turn-off that
+ * committed while the turn was being written) is not this class: it is
+ * a plain {@link KaguraError}, and a turn sender drops that turn and goes
+ * on.
  */
 export class KaguraStoreTurnsOffError extends KaguraError {}
 

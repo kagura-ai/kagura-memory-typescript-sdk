@@ -181,7 +181,6 @@ describe("turning store_turns on is not offered (v0.195.0)", () => {
       status: "error",
       error: "permission_denied",
       message: "Turn store_turns on in the web UI.",
-      reason: "store_turns_web_session",
     };
     const err = await makeClient(server)
       .callRawTool("update_context", { context_id: CTX, store_turns: true })

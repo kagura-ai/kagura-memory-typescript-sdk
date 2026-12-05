@@ -27,8 +27,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   server's `code` and `details`; a client that sends turns stops for the
   session on it and does not retry. `rememberBatch` reports it on the
   item's row (`error` `"conflict"`, `reason` `"store_turns_off"`;
-  `RememberBatchItemResult.reason` is typed). The write lint code
-  `store_turns_off` of v0.193.0 – v0.194.x is gone on v0.195.0.
+  `RememberBatchItemResult.reason` is typed); when no item was written
+  (a one-item, all-refused or atomic batch) the call throws `KaguraError`
+  `batch_failed` with the rows in `details.results`. A `conflict` with
+  `reason` `"store_turns_changed"` on `remember` (a turn-off that committed
+  meanwhile) stays a plain `KaguraError`: drop that turn and go on. The
+  write lint code `store_turns_off` of v0.193.0 – v0.194.x is gone on
+  v0.195.0.
 - `StoreTurns.can_turn_off` (memory-cloud v0.195.0 or later, #171): whether
   this caller could turn the setting off (always the person whose private
   context it is, also while the workspace is over its capacity); left out
@@ -50,8 +55,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   OAuth access token or MCP; a person turns it on in the web UI.
   `UpdateContextOptions.storeTurns` is typed `false`, and
   `SetStoreTurnsOptions.enabled` too; `true` from untyped code throws
-  before any request. Turning the setting off, reading it and setting the
-  retention period are unchanged.
+  before any request, also on a context whose setting is already on (the
+  server would answer that as an unchanged success). Turning the setting
+  off, reading it and setting the retention period are unchanged.
 - Docs (memory-cloud v0.196.0, memory-cloud#3111 / #3112, #172):
   `KaguraQuotaError.requiredPlan` is the plan the server names, as sent;
   from v0.196.0 it can be a lower plan than before and is `null` on the top

@@ -151,22 +151,6 @@ describe("getStoreTurns / setStoreTurns (REST)", () => {
     expect(server.requests).toEqual([]);
   });
 
-  it("a 409 refusal keeps its reason", async () => {
-    for (const reason of ["store_turns_changed"]) {
-      const server = new FakeServer();
-      server.restResponses[PATH] = restError(409, "RES-002", "Refused.", {
-        reason,
-      });
-      const err = await makeClient(server)
-        .setStoreTurns({ contextId: CTX, enabled: false })
-        .catch((e: unknown) => e);
-      expect(err).toBeInstanceOf(KaguraError);
-      expect(err).not.toBeInstanceOf(KaguraStoreTurnsOffError);
-      expect((err as KaguraError).code).toBe("RES-002");
-      expect((err as KaguraError).details.reason).toBe(reason);
-    }
-  });
-
   it("a deployment or plan gate (403 FEAT-001) is a KaguraFeatureNotAvailableError", async () => {
     const server = new FakeServer();
     server.restResponses[PATH] = restError(
