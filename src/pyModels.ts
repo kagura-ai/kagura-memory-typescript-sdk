@@ -501,6 +501,9 @@ export const MEMBER_API_KEY: Model = {
     optional("default_context_name", nullable("str")),
     optional("agent_id", nullable("str")),
     optional("connector_id", nullable("str")),
+    // memory-cloud v0.196.0 (#3116). Left out when an older server does not
+    // send it, so the model dumps stay those of the Python CLI 0.44.0 there.
+    whenSent("issued_by_other", "bool"),
   ],
 };
 
@@ -1039,8 +1042,15 @@ export const STORE_TURNS: Model = {
     optional("changed_at", nullable("datetime")),
     optional("changed_by", nullable("str")),
     required("turn_count", "int"),
+    // memory-cloud v0.194.0 (#3098): left out when an older server does
+    // not send them.
+    whenSent("unjudged_count", nullable("int")),
+    whenSent("unjudged_hold_days", nullable("int")),
     required("can_change", "bool"),
     optional("disabled_reason", nullable("str")),
+    // memory-cloud v0.195.0 (#3104): left out when an older server does
+    // not send it.
+    whenSent("can_turn_off", "bool"),
     required("notice", "str"),
     required("notice_version", "str"),
     optional("also_changed", listOf("str"), []),

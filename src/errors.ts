@@ -464,6 +464,13 @@ export class KaguraContextNotInAccessListError extends KaguraContextError {}
  * The gate fields are `null` unless the server sent them. `gate` is
  * `"quota"` on every typed cap, whether or not a higher tier raises it:
  * with a `gate`, an upgrade helps only when `requiredPlan` is non-null.
+ * From memory-cloud v0.196.0 (#3111) `requiredPlan` is the first plan
+ * above the workspace's that holds the request with the add-ons the
+ * workspace keeps, so it can name a lower plan than before, and it is
+ * `null` on the top plan and whenever no plan holds the request: read
+ * `null` as "no plan lifts this", and never derive a plan from the cap.
+ * A plan without file storage refuses every upload with `quotaType`
+ * `"storage_bytes"` and `limit` `0`.
  * With no `gate` — a server older than v0.75.0, or the SDK's own
  * context-limit pre-check, which knows only `quotaType`, `current` and
  * `limit` — a `null` `requiredPlan` means the plan is unknown, not that no
@@ -572,17 +579,43 @@ export class KaguraFeatureNotAvailableError extends KaguraError {
 }
 
 /**
- * Turning a context's `store_turns` on over REST needs the acknowledgement
- * of a notice (memory-cloud v0.193.0+, #3091): `setStoreTurns({ enabled:
- * true })` without `ack`, or with an `ack` that is not the current notice's
- * version, answers `409` with `reason` `store_turns_notice_required` and
- * changes nothing.
+ * A `conversation` write to a context that does not store turns
+ * (memory-cloud v0.195.0+, #3104): `remember`, `update_memory` with
+ * `externalId`, or an edit that would give a memory the type
+ * `conversation`, refused with `conflict` and `details.reason`
+ * `"store_turns_off"`. Nothing was stored. It holds for a context whose
+ * `store_turns` setting is off and for every context that cannot store
+ * turns (shared, public, resource and connector contexts).
  *
- * Show {@link notice} to the person who owns the context; only once they
- * agree, call again with `ack` set to {@link noticeVersion}. Never send the
- * acknowledgement on the person's behalf. The MCP `update_context` tool
- * answers the same case as a reply with `status: "notice"`, not as an
- * error (see `KaguraClient.updateContext`).
+ * A client that sends turns reads it as "this context does not store
+ * turns": stop sending turns for the session, and do not retry. Before
+ * v0.195.0 the server stored such a write as an ordinary memory with the
+ * lint code `store_turns_off`; that lint is gone.
+ *
+ * {@link code} stays the server's (`"conflict"`), and `details.reason` is
+ * `"store_turns_off"`, as on every other conflict. `rememberBatch` does
+ * not throw it for an item: the item's row carries `error` `"conflict"`
+ * and `reason` `"store_turns_off"` (when no item was written, as for a
+ * one-item, all-refused or atomic batch, the call throws `KaguraError`
+ * with `code` `"batch_failed"` and the rows are in `details.results`).
+ *
+ * A `conflict` with `reason` `"store_turns_changed"` (a turn-off that
+ * committed while the turn was being written) is not this class: it is
+ * a plain {@link KaguraError}, and a turn sender drops that turn and goes
+ * on.
+ */
+export class KaguraStoreTurnsOffError extends KaguraError {}
+
+/**
+ * Turning a context's `store_turns` on over REST needed the
+ * acknowledgement of a notice (memory-cloud v0.193.0 – v0.194.x, #3091):
+ * `409` with `reason` `store_turns_notice_required`.
+ *
+ * @deprecated From memory-cloud v0.195.0 (#3104) only a person in the web
+ *   UI turns the setting on, and this SDK no longer sends `enabled: true`
+ *   or an acknowledgement (0.25.0), so it is not thrown. Kept so that code
+ *   which imports it still compiles; it will be removed in a later
+ *   release.
  */
 export class KaguraStoreTurnsNoticeError extends KaguraError {
   /** The notice to show before turning the setting on; `""` when the server sent none. */

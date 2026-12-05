@@ -35,7 +35,7 @@ runtime dependencies — the one optional peer dependency, for
 unless you ask for it.
 
 Targets memory-cloud **v0.75.0** (`MIN_SERVER_VERSION`) and is checked
-against memory-cloud up to **v0.193.0**; the Python SDK 0.44.0, its
+against memory-cloud up to **v0.196.0**; the Python SDK 0.44.0, its
 parity target, is checked up to v0.142.0 (v0.143.0 changes nothing a
 client sees), and its own `MIN_SERVER_VERSION` stays at an advisory
 0.17.1. `checkServerVersion()` warns, and never throws, on an older
@@ -1175,7 +1175,10 @@ revoke-key` ask first, naming the workspace, unless `--yes` (`-y`).
 once on stdout, after a warning on stderr. `list-keys` and `invite list`
 never show either; their `--json`, like `member list --json`, prints
 the Python model's fields in its order, `null` or `false` for what the
-server left out, and drops any other. A key's or invitation's `id` is
+server left out, and drops any other; a key's `issued_by_other`
+(memory-cloud v0.196.0+: issued by an account other than its holder, so it
+reaches none of the holder's private contexts and administers nothing) is
+printed only when the server sends it. A key's or invitation's `id` is
 read as the model's `int | str`, as in `WorkspaceClient.mintMemberKey`:
 the opaque `akey_…` / `winv_…` id of a memory-cloud v0.89.0+ server is
 printed as the string (a numeric string such as `"7"` stays a string),
@@ -1527,7 +1530,8 @@ keyed on the error code and the envelope's fields, never on the message:
 | `KaguraPartialSessionRollbackError` | `rollbackSession` (memory-cloud v0.113.0+) failed some items of a real run (`partial_rollback`); every other item was handled and saved, and a call with the same arguments retries the failed ones. A field the SDK cannot read is `null` rather than a second error | `sessionSummary` (with `errors`), `totals`, `rollbackId`, `remaining` |
 | `KaguraResponseError` | a successful response the SDK cannot read, usually because the server is newer than this SDK. That includes `getServerInfo`, `checkServerVersion` (as `KaguraClient.get_server_info`), `getEmbeddingStatus`, `getMemoryStats`, `findDuplicates` and `listEmbeddingModels`, which check the body against the Python model and return it as sent. The message reads as the Python SDK's: the call, then the failing fields, never their values (`<operation>: unexpected server response for <Model> (<field>: Field required). …`), then a suggestion to upgrade. It is not a `KaguraConnectionError`: a retry fails the same way | `operation` |
 | `KaguraVersionConflictError` | memory-cloud v0.113.0+: an `updateMemory({ expectedVersion })` that found the memory at another version, so nothing was written — MCP `version_conflict`, REST 409 `RES-002` with `details.reason` `"version_conflict"` (the files API's dedup 409 shares `RES-002` without that reason and stays a `KaguraConnectionError`). Read the memory again and resend with its version, or drop `expectedVersion` to overwrite | `currentVersion`, `expectedVersion`, `memoryId` (MCP only), all read from `details` |
-| `KaguraStoreTurnsNoticeError` | memory-cloud v0.193.0+: `setStoreTurns({ enabled: true })` without a current `ack` — REST 409 `RES-002` with `details.reason` `"store_turns_notice_required"`; nothing changed. Show `notice` to the person and send `noticeVersion` as `ack` only once they agree. MCP `updateContext` answers the same case with a `status: "notice"` reply, not an error | `notice`, `noticeVersion` |
+| `KaguraStoreTurnsOffError` | memory-cloud v0.195.0+: a `conversation` write (`remember`, `updateMemory({ externalId })`, or an edit giving a memory the type `conversation`) to a context that does not store turns — MCP `conflict` with `details.reason` `"store_turns_off"`; nothing stored. Stop sending turns for the session; do not retry. `code` stays `"conflict"`. `rememberBatch` reports it on the item's row (`error` `"conflict"`, `reason` `"store_turns_off"`) instead | — |
+| `KaguraStoreTurnsNoticeError` | deprecated (SDK 0.25.0): memory-cloud v0.193.0 – v0.194.x answered `setStoreTurns({ enabled: true })` without a current `ack` with REST 409 `RES-002`, `details.reason` `"store_turns_notice_required"`. The SDK no longer turns the setting on, so it is not thrown; kept so imports compile | `notice`, `noticeVersion` |
 | `KaguraPermissionError` | MCP `permission_denied` — usually the caller's role is too low. `updateSearchConfig` also sends it for a context that does not exist or that the caller cannot see. Only some tools send a role — `updateSearchConfig`, `updateContext`, `deleteContext`, the file tools and the analysis tools do not — so `requiredRole` is often `null`, and on `updateSearchConfig` it cannot tell a missing context from a role denial | `requiredRole` |
 | `KaguraError` | any other code — `payload_too_large` among them, a memory over 1 MB on MCP (memory-cloud v0.108.0+; it replaced `quota_exceeded` there, and REST keeps `429 QUOTA-001`): no plan lifts it, so it is no quota. Also `edge_exists` (v0.126.0+), an `acceptSupersedeCandidate` that met a different declared edge between the pair (nothing written), and `dedupe_unavailable` (v0.93.0+), a `dedupe: "check"` that could not run | `code`, `details` (`limit` / `actual` for `payload_too_large`, `existing_edge` for `edge_exists`) |
 
@@ -1542,7 +1546,7 @@ The codes the SDK types, by surface:
 | `quota_exceeded`, `CONNECTOR-001`, `rate_limit_exceeded` | MCP | `KaguraQuotaError` | |
 | `feature_not_available` / `FEAT-001` with `store_turns_paused` (`deployment`, `plan`) | MCP / REST 403 | `KaguraFeatureNotAvailableError`, `storeTurnsPaused` | v0.193.0+ |
 | `quota_exceeded` / `QUOTA-001` with `quota_type` `turn_memories` or `turns_per_day` | MCP / REST | `KaguraQuotaError` | v0.193.0+ |
-| `RES-002` (`details.reason` `store_turns_notice_required`, `notice`, `notice_version`) | REST 409 | `KaguraStoreTurnsNoticeError` | v0.193.0+ |
+| `conflict` (`reason` `store_turns_off`) | MCP | `KaguraStoreTurnsOffError` | v0.195.0+ |
 | `QUOTA-001`, `QUOTA-002`, `CONNECTOR-001` | REST | `KaguraQuotaError` | |
 | `insufficient_scope` | MCP / REST 403 | `KaguraAuthError` | v0.79.0+ |
 | `temporarily_unavailable` | MCP 503 | `KaguraServiceUnavailableError` | v0.82.0+ |
@@ -1554,7 +1558,13 @@ The codes the SDK types, by surface:
 | `invalid_request`, `invalid_client`, `invalid_scope` (`device/authorize`) | OAuth | `KaguraAuthError`, `error_description` in the message and `details` | v0.78.0+ |
 
 A gate is read before the code, so a v0.75.0+ server's `gate` decides the
-class whatever the code. `kagura-memory` commands print, under the error
+class whatever the code. With a `gate`, `requiredPlan` is the plan the
+server names as sent: from memory-cloud v0.196.0 the first plan above the
+workspace's that holds the request with the add-ons the workspace keeps (it
+can be a lower plan than an older server named), and `null` on the top plan
+or when no plan holds it; the SDK derives no plan of its own. A plan
+without file storage refuses an upload with `quotaType` `storage_bytes` and
+`limit` `0` (v0.196.0+). `kagura-memory` commands print, under the error
 message, the reset time, the required plan, the capacity lock's cleanup
 page (unless `help` already names it), a 503's retry window, how long to
 wait for a file the malware scan holds (`The malware scan of file … has
@@ -2074,10 +2084,10 @@ the counterpart to `recall`'s probabilistic search.
 | `listContexts` | The contexts you can see, most recently used first, as a slim name→id directory (`id`, `name`, `is_private`, `is_locked`, `last_used_at`; server v0.73.0+). `nameContains` filters (server v0.73.0+; older servers ignore it and return every context); `includeSummary` (capped at 300 chars), `includeDetails` (full `summary` + `embedding_model`) and `includeStats` (`memory_count`) add fields. From v0.169.0 the connection selects the workspace by scoped API key, MCP URL, then current workspace. From v0.170.0 `count` is the visible count before filtering, and older servers report quota usage. `total` is the page size. `can_create` and the response `limit` describe workspace-wide capacity. `hint` can explain an empty directory or a full workspace with hidden contexts. From v0.82.0 the directory is paged — 100 contexts a page, 20 with `includeDetails` and no `nameContains` — with `has_more` / `next_cursor`: pass `next_cursor` back as `cursor` for the next page, with the same `nameContains`. `limit` sets the page size, 1-200; more than 20 with `includeDetails` and no non-blank `nameContains` throws before any request, as the server would refuse it. Servers before v0.82.0 ignore `limit` and `cursor` and return every context. `nameContains` is sent trimmed, and not at all when blank. There is no `maxChars`: the page's 20,000-character budget is fixed, and a v0.82.0+ server refuses an argument `list_contexts` does not declare. The envelope's `limit` is the plan's context maximum, not the page size. `workspaceId` (v0.177.0+, sent only when set) lists another workspace the account is a member of instead of the connection's: then `count` / `total` describe that workspace, `limit` and `can_create` are absent, and an empty listing's `hint` says contexts there are created from a connection to it (`/mcp/w/<id>`). A workspace the caller is not a member of (or, under a workspace-scoped API key, any but the key's) throws `KaguraPermissionError` (`permission_denied`); a suspended one `KaguraError` `workspace_suspended`; one where the account has no seat `KaguraFeatureNotAvailableError`; a non-UUID, or the option on a server from v0.82.0 to v0.176.x, `invalid_argument` (one before v0.82.0 ignores it and lists the connection's workspace); a blank `workspaceId` throws before any request, as the server would read it as none. From v0.177.0 the reply also carries `other_workspaces` (how many other usable workspaces the account has, when there are any; never under a workspace-scoped key) and `workspaces_hint` (left out on the `google` / `microsoft` views). |
 | `listWorkspaces` | The workspaces the account is a member of (MCP `list_workspaces`, memory-cloud v0.177.0+), typed `AccountWorkspaceList`: `workspaces: [{id, name, role, current, usable, reason?}]` and `total`. `usable` says whether `listContexts({ workspaceId })` lists it now, `reason` why not (`workspace_suspended`, `feature_not_available`). The tool is in the `full` profile only but callable from any URL; a workspace-scoped API key sees only its workspace; it answers while the connection's workspace is suspended and is exempt from the daily MCP call limit. An older server throws `KaguraError` `unknown_tool`; a reply the model cannot read, `KaguraResponseError`. |
 | `createContext` | New context. Throws `KaguraQuotaError` when the workspace limit is reached. The SDK checks `can_create` from a one-row `listContexts({ limit: 1 })` page first. When `count` is below the workspace limit, the pre-check error reports the limit and sets `current` to `null`. Its `gate` and plan fields are `null`. Also throws `KaguraFeatureNotAvailableError` for a shared one (`isPrivate: false`) on a plan without shared contexts (server v0.75.0+). `embeddingModel` cannot be changed through the API afterwards (an operator can migrate it server-side, v0.66.0+). `resourceId` is deprecated and no longer sent, since the server ignores it: set it with `updateContext`, or use `setupResource`. |
-| `getContextInfo` | Metadata plus, by default, a memory-count breakdown. On server v0.74.0+ also a trimmed `guardrails` block: absent when the MCP URL carries `?guardrails=off`, `null` when the server's read failed; its `provenance` (v0.79.0+) labels the items as notes context editors stored, not operator instructions. `search_config` carries `fusion` / `fusion_effective` (v0.178.0+), `user_facts_lane` (v0.184.0+) and `user_fact_mark_state` (v0.190.0+: `off`, `on`, `plan` or, from v0.193.0, `context_off`, whether the deployment runs the user-fact mark for the context's workspace; left out when the server could not determine it) and `user_fact_mark` (v0.193.0+: `auto` or `off`, the context's own setting). From v0.193.0 `context.store_turns` (`StoreTurnsBlock`: `enabled`, `send`, `reason?`, `type`, `retention_days`) is present only while the context stores turns (a missing key means do not send), and `stats.turn_memories` counts its stored turns when there are any. A server from v0.115.0 to v0.191.x also sends `llm_selector_enabled` / `llm_selector_effective`, which are no longer `SearchConfig` fields (they stay in the returned object). |
-| `updateContext` | Change display name, summary, usage guide, visibility, lock. `isPublic: true` is plan-gated and throws `KaguraFeatureNotAvailableError` on a plan without public contexts. `storeTurns` / `storeTurnsAck` (memory-cloud v0.193.0+, sent only when set; an older server refuses them with `invalid_argument`) turn [stored conversation turns](#stored-conversation-turns-memory-cloud-v01930) on or off: `storeTurns: true` without a current `storeTurnsAck` returns `{status: "notice", notice, notice_version, message}` (`StoreTurnsNoticeReply`) and applies nothing in the call; `storeTurnsAck` without `storeTurns: true` throws before any request. A context that stores turns, or still holds stored turns, cannot be made public or given a resource id (`KaguraError` `code` `"conflict"`, `details.reason` `store_turns_on` / `stored_turns_remain`). |
-| `getStoreTurns` | The `store_turns` setting of a context over REST (`GET /api/v1/contexts/{id}/store-turns`, memory-cloud v0.193.0+, read access): `enabled`, `send`, `reason`, `type`, the retention periods, `turn_count`, `can_change` / `disabled_reason` and the notice with its `notice_version` (`StoreTurns`). A server before v0.193.0 answers `KaguraNotFoundError`. |
-| `setStoreTurns` | Change it over REST (`PUT`, context owner or workspace owner/admin with a user credential): `enabled`, `ack` (the agreed `notice_version`) and `turnRetentionDays` (1–365, or `null` to reset it to the deployment's default; set only here or in the web UI). Turning it on without a current `ack` throws `KaguraStoreTurnsNoticeError` (`notice`, `noticeVersion`); a plan or deployment gate `KaguraFeatureNotAvailableError`; a role or agent-credential refusal `KaguraPermissionError`; another `409` a `KaguraError` with `details.reason` (`store_turns_private_only`, `store_turns_share_key`, `store_turns_mark_off`, `store_turns_changed`). |
+| `getContextInfo` | Metadata plus, by default, a memory-count breakdown. On server v0.74.0+ also a trimmed `guardrails` block: absent when the MCP URL carries `?guardrails=off`, `null` when the server's read failed; its `provenance` (v0.79.0+) labels the items as notes context editors stored, not operator instructions. `search_config` carries `fusion` / `fusion_effective` (v0.178.0+), `user_facts_lane` (v0.184.0+) and `user_fact_mark_state` (v0.190.0+: `off`, `on`, `plan` or, from v0.193.0, `context_off`, whether the deployment runs the user-fact mark for the context's workspace; left out when the server could not determine it) and `user_fact_mark` (v0.193.0+: `auto` or `off`, the context's own setting). From v0.193.0 `context.store_turns` (`StoreTurnsBlock`: `enabled`, `send`, `reason?`, `type`, `retention_days`) is present only while the context stores turns (a missing key means do not send), and `stats.turn_memories` counts its stored turns when there are any; from v0.194.0 `stats.turns_unjudged` counts those the user-fact mark has not judged yet, when above 0. A server from v0.115.0 to v0.191.x also sends `llm_selector_enabled` / `llm_selector_effective`, which are no longer `SearchConfig` fields (they stay in the returned object). |
+| `updateContext` | Change display name, summary, usage guide, visibility, lock. `isPublic: true` is plan-gated and throws `KaguraFeatureNotAvailableError` on a plan without public contexts. `storeTurns: false` (memory-cloud v0.193.0+, sent only when set; an older server refuses it with `invalid_argument`) turns [stored conversation turns](#stored-conversation-turns-memory-cloud-v01930) off. Turning them on is not offered: from v0.195.0 only a person in the web UI does it, and `storeTurns: true` throws before any request (`storeTurnsAck` was removed in SDK 0.25.0). A context that stores turns, or still holds stored turns, cannot be made public or given a resource id (`KaguraError` `code` `"conflict"`, `details.reason` `store_turns_on` / `stored_turns_remain`). |
+| `getStoreTurns` | The `store_turns` setting of a context over REST (`GET /api/v1/contexts/{id}/store-turns`, memory-cloud v0.193.0+, read access): `enabled`, `send`, `reason`, `type`, the retention periods, `turn_count`, from v0.194.0 `unjudged_count` (of those, the turns the user-fact mark has not judged yet; a daily catch-up judges them later, so the count promises no judgement) and `unjudged_hold_days` (days past the retention period such a turn is kept where the mark runs; `0`: removed at the period), `can_change` / `disabled_reason` (from v0.195.0 `"web_session"` for an API key or OAuth token that could otherwise turn it on: a person does it in the web UI), `can_turn_off` (v0.195.0+) and the notice with its `notice_version` (`StoreTurns`; `"2"` from v0.194.0, `"3"` from v0.195.0). A server before v0.193.0 answers `KaguraNotFoundError`. |
+| `setStoreTurns` | Turn it off or set its retention period over REST (`PUT`, with a user credential): `enabled: false` (from v0.195.0 also the creator of the private context whatever their workspace role, and while the workspace is over its capacity) and `turnRetentionDays` (1–365, or `null` to reset it to the deployment's default; context owner or workspace owner/admin; set only here or in the web UI). `enabled: true` throws before any request (from v0.195.0 an API key or OAuth token cannot turn it on; `ack` was removed in SDK 0.25.0). A role or agent-credential refusal is a `KaguraPermissionError`. |
 | `deleteContext` | Delete by id. Locked contexts are refused. |
 | `mergeContexts` | Move memories between contexts. Both must share an embedding model and workspace. |
 | `updateSearchConfig` | Hybrid-search weights (must sum to 1.0 ±0.01), reranking (`useRerank`, which a `recall` that omits it follows) and the reranker (`voyage`, `cohere` or `self_hosted`), reinforce re-rank (`reinforceEnabled`, `reinforceMaxBoost`, `reinforceRequireHostArbitration`) and query routing (`routingMode`). `fusion` (v0.178.0+, sent only when set, not checked locally) picks how hybrid recall fuses its two legs: `auto` (the default: `weighted` when the weights are not 0.6 / 0.4, else the deployment's `HYBRID_FUSION`), `rrf` (suits conversation and work history) or `weighted` (with a higher `semanticWeight`, suits documents and manuals); the server refuses another value with `invalid_search_config`, a server from v0.82.0 to v0.177.x refuses the argument with `invalid_argument`, and one before v0.82.0 ignores it (success, nothing stored). The weights and reranker settings need context editor or above (`KaguraPermissionError`); a context that does not exist, or that the caller cannot reach, throws `KaguraNotFoundError` (`context_not_found`, v0.126.0+; older servers answered `permission_denied`). Returns the whole updated `config`, the only place the reinforce and routing fields come back; it also carries the content-chunk state (`content_chunks_enabled`, `_effective`, `_supported`, `_can_change`, `_disabled_reason`, `_in_use`, `_limit`, `_backfill_pending`, and `embedding_provider`; v0.110.0–v0.113.0) and from v0.178.0 `fusion` with `fusion_effective`, the fusion recall resolves it to (`weighted`, `rrf` or the deployment's `keyword_floor`). `contentChunksEnabled` (v0.110.0+; on, memory content — not only summaries — goes to the embedding and rerank providers) turns content chunks on or off; it needs the context owner or a workspace owner/admin, and where the deployment gates it by plan, the plan's feature and a free slot (`KaguraFeatureNotAvailableError` / `KaguraQuotaError`). The recall LLM selector switch is gone (SDK 0.24.0): `llm_selector_enabled` is never sent, and an option of that name is ignored. memory-cloud v0.115.0 to v0.190.x still act on the stored flag (v0.191.0 keeps it with no effect, v0.192.0 refuses the MCP argument with `invalid_argument`); switch it there in the web UI or over REST. A reply from such a server still carries the `llm_selector_*` keys, which are no longer `SearchConfig` fields. Write back the stored `*_enabled` flag and `fusion`, never `*_effective` / `fusion_effective`. `userFactsLane` (v0.184.0+, sent only when set; `false` turns it off) switches the context's user facts lane, which adds `user_facts` to its recall replies (see [Recall result shape](#recall-result-shape)); `config.user_facts_lane` echoes it, and a server from v0.82.0 that predates it refuses the argument with `invalid_argument`. It takes the role of the other search settings, except while the deployment marks memories about the user (v0.189.0+): then only the context owner or a workspace owner/admin may change it (`KaguraPermissionError`, `requiredRole` `"owner"`), and sending the stored value is a no-op. `config.user_fact_mark_state` (v0.190.0+, computed by the server, never sent) says whether the deployment runs that mark for the context's workspace: `off` (it does not), `on` (memories of the context are judged while the lane is on) `plan` (the mark is a plan feature the workspace's plan lacks: the lane returns `fact` memories only) or, from v0.193.0, `context_off` (the mark is available and this context has it off); it is left out when the server could not determine it. `userFactMark` (v0.193.0+, `"auto"` or `"off"`, sent only when set; a server before v0.193.0 refuses the argument with `invalid_argument`) keeps the context's memories away from the judge model of that mark (`"off"`: the lane returns `fact` memories only, stored marks are kept and not read) without turning the lane off; `config.user_fact_mark` echoes it. It needs the context owner or a workspace owner/admin in every deployment (`KaguraPermissionError`, `requiredRole` `"owner"`), sending the stored value is a no-op, it is accepted while the lane is off, and one call with `userFactsLane: true, userFactMark: "off"` turns the lane on with the mark off. |
@@ -2264,19 +2274,21 @@ the user-fact mark marked them, they are pinned or linked, and are left out
 of `listMatching`, `listMemories`, `changesSince` and the `bootstrap` changes
 unless `includeTurns` is set; `recall` and the user facts lane return them.
 
-**Turning it on is a person's decision.** The context owner (or a workspace
-owner/admin, with a user credential) reads a notice and acknowledges its
-version: over MCP `updateContext({ contextId, storeTurns: true })` returns
-`status: "notice"`, and the call is repeated with `storeTurnsAck`; over REST
-`setStoreTurns({ contextId, enabled: true })` throws
-`KaguraStoreTurnsNoticeError`, and the call is repeated with `ack`. The SDK
-never sends the acknowledgement on its own; do not send it from unattended
-code. Turning it on also turns the context's user facts lane on, and is
-refused while its `user_fact_mark` is `off`; while it is on, the lane cannot
-be turned off and the mark cannot be set to `off` (`conflict`, `reason`
-`store_turns_on`). The retention period (`turnRetentionDays`, 1–365 days,
-`null` for the deployment's default) is set with `setStoreTurns` or in the
-web UI only.
+**Turning it on is a person's decision, made in the web UI.** From
+memory-cloud v0.195.0 (#3104) the server refuses to turn it on with an API
+key, an OAuth access token or MCP, so that a person reads the notice
+(`getStoreTurns` reports `disabled_reason` `"web_session"` to such a
+caller), and this SDK no longer offers it: `updateContext({ storeTurns:
+true })` and `setStoreTurns({ enabled: true })` throw before any request,
+and `storeTurnsAck` / `ack` are gone (SDK 0.25.0). Turning it off stays:
+`updateContext({ contextId, storeTurns: false })` or `setStoreTurns({
+contextId, enabled: false })`, which the creator of the private context may
+send whatever their workspace role (`can_turn_off`). Turning it on also
+turns the context's user facts lane on, and is refused while its
+`user_fact_mark` is `off`; while it is on, the lane cannot be turned off and
+the mark cannot be set to `off` (`conflict`, `reason` `store_turns_on`). The
+retention period (`turnRetentionDays`, 1–365 days, `null` for the
+deployment's default) is set with `setStoreTurns` or in the web UI only.
 
 **The sending contract** (the server's guide topic `store_turns`): read
 `context.store_turns` once per session from `bootstrap` or `getContextInfo`,
@@ -2284,20 +2296,32 @@ and send turns only when it is present and `send` is `true`; a missing key
 means do not send. Write one memory per finished turn with the block's
 `type`, the turn unchanged as `content` and a short `summary`, with no pin,
 guardrail, supersede or link (`rememberBatch` for several; a retry uses
-`updateMemory({ externalId })` so it replaces rather than duplicates). Stop
-for the session on the lint code `store_turns_off`, on a
+`updateMemory({ externalId })` so it replaces rather than duplicates; from
+v0.195.0 the replacement of a stored turn must itself have the type
+`conversation`, and an edit cannot give another memory that type). Stop for
+the session on a `KaguraStoreTurnsOffError` (v0.195.0+: the context does
+not store turns, nothing was stored; v0.193.0 – v0.194.x stored such a write
+as an ordinary memory with the lint code `store_turns_off` instead), on a
 `KaguraFeatureNotAvailableError` whose `storeTurnsPaused` is set, and on a
 `KaguraQuotaError` whose `quotaType` is `turn_memories` or `turns_per_day`;
-drop a turn that meets any other refusal and go on. `rememberBatch` throws
+drop a turn that meets any other refusal and go on (among them a `conflict`
+with `details.reason` `store_turns_changed`: a turn-off committed while the
+turn was being written, nothing was stored). `rememberBatch` throws
 none of these for an item: they come back on the item's row in `results`,
-as `error` `"feature_not_available"` with `store_turns_paused`, as `error`
-`"quota_exceeded"` with `quota_type` `turn_memories` or `turns_per_day`, and
-as the item's own `lint`, so check each row for the same stop conditions
-(when no item was written the call throws `KaguraError` with `code`
-`"batch_failed"`, and the rows are in `details.results`).
+as `error` `"conflict"` with `reason` `"store_turns_off"`, as `error`
+`"feature_not_available"` with `store_turns_paused`, and as `error`
+`"quota_exceeded"` with `quota_type` `turn_memories` or `turns_per_day`, so
+check each row for the same stop conditions (when no item was written the
+call throws `KaguraError` with `code` `"batch_failed"`, and the rows are in
+`details.results`).
 
 ```ts
-import { KaguraClient, KaguraFeatureNotAvailableError, KaguraQuotaError } from "kagura-memory";
+import {
+  KaguraClient,
+  KaguraFeatureNotAvailableError,
+  KaguraQuotaError,
+  KaguraStoreTurnsOffError,
+} from "kagura-memory";
 
 const client = new KaguraClient();
 const session = await client.bootstrap({ contextId, include: ["pinned"] });
@@ -2312,9 +2336,12 @@ async function onTurnFinished(user: string, assistant: string): Promise<void> {
       summary: user.slice(0, 80),
       content: `user: ${user}\nassistant: ${assistant}`,
     });
+    // memory-cloud v0.193.0 – v0.194.x: a turn the context does not store is
+    // kept as an ordinary memory with this lint code instead of being refused.
     if ((result.lint ?? []).some((entry) => entry.code === "store_turns_off")) block = null;
   } catch (e) {
     const stop =
+      e instanceof KaguraStoreTurnsOffError ||
       (e instanceof KaguraFeatureNotAvailableError && e.storeTurnsPaused !== null) ||
       (e instanceof KaguraQuotaError && ["turn_memories", "turns_per_day"].includes(e.quotaType ?? ""));
     if (stop) block = null; // stop for this session; any other refusal drops this turn only
@@ -2726,7 +2753,7 @@ CLI as `kagura-memory`: 23 of the 24 top-level commands of the Python CLI
 differ.
 
 The parity target is the Python SDK and CLI **0.44.0**, checked against
-memory-cloud up to **v0.193.0**.
+memory-cloud up to **v0.196.0**.
 
 **SDK ↔ memory-cloud compatibility.**
 [`docs/compatibility.md`](docs/compatibility.md) records, for each release

@@ -716,6 +716,46 @@ describe("member API keys", () => {
     ]);
   });
 
+  it("reads issued_by_other on the mint answer and the listing (memory-cloud v0.196.0+)", async () => {
+    const row = {
+      id: "akey_3fJ0kQ7xWm2Lp9RtZa4bNc",
+      name: "ci-bot",
+      key_prefix: "kagura_3fJ0",
+      plaintext_key: null,
+      is_visible: false,
+      visibility_expires_at: null,
+      created_at: "2026-12-05T00:00:00Z",
+      revoked_at: null,
+      connector_id: null,
+      issued_by_other: true,
+    };
+    const minted = new FakeRest();
+    minted.status = 201;
+    minted.body = JSON.stringify({ ...row, plaintext_key: "kp" });
+    const key = await makeClient(minted).mintMemberKey(WS, "u2", "ci-bot", 30);
+    expect(key.issued_by_other).toBe(true);
+    expect(Object.keys(key).at(-1)).toBe("issued_by_other");
+
+    const listed = new FakeRest();
+    listed.body = JSON.stringify({
+      api_keys: [row, { ...row, id: "akey_own", issued_by_other: false }],
+      target_user_role: "member",
+    });
+    const keys = await makeClient(listed).listMemberKeys(WS, "u2");
+    expect(keys.map((k) => k.issued_by_other)).toEqual([true, false]);
+  });
+
+  it("leaves issued_by_other out when a server before v0.196.0 does not send it, and refuses a non-boolean", () => {
+    const key = readMemberKey({ id: 1, name: "n", key_prefix: "p" }, "WorkspaceClient.list_member_keys");
+    expect(key).not.toHaveProperty("issued_by_other");
+    expect(() =>
+      readMemberKey(
+        { id: 1, name: "n", key_prefix: "p", issued_by_other: "sometimes" },
+        "WorkspaceClient.list_member_keys",
+      ),
+    ).toThrow("issued_by_other");
+  });
+
   it("refuses a key row whose connector_id is no string, as the model does", () => {
     expect(() =>
       readMemberKey({ id: 1, name: "n", key_prefix: "p", connector_id: 5 }, "WorkspaceClient.list_member_keys"),

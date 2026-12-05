@@ -6,6 +6,81 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `StoreTurns.unjudged_count` and `StoreTurns.unjudged_hold_days`
+  (memory-cloud v0.194.0 or later, memory-cloud#3098, #170): of the stored
+  turns, those the user-fact mark has not judged yet (a daily catch-up
+  judges them later; the count promises no judgement), and the days past
+  the retention period such a turn is kept where the mark runs (`0`:
+  removed at the period). `getStoreTurns` / `setStoreTurns` return them as
+  sent; the model leaves them out when an older server does not send them.
+  `ContextStats.turns_unjudged` is the same count on `getContextInfo`,
+  present only when above 0. The store_turns notice is version `"2"` from
+  v0.194.0: pass on the `notice_version` the server gave, never a fixed one.
+- `KaguraStoreTurnsOffError` (memory-cloud v0.195.0 or later,
+  memory-cloud#3104, #171): a `conversation` write to a context that does
+  not store turns (`remember`, `updateMemory({ externalId })`, or an edit
+  that would give a memory the type `conversation` while the setting is
+  off) is refused with `conflict` and `details.reason` `"store_turns_off"`,
+  and nothing is stored. A subclass of `KaguraError` that keeps the
+  server's `code` and `details`; a client that sends turns stops for the
+  session on it and does not retry. `rememberBatch` reports it on the
+  item's row (`error` `"conflict"`, `reason` `"store_turns_off"`;
+  `RememberBatchItemResult.reason` is typed); when no item was written
+  (a one-item, all-refused or atomic batch) the call throws `KaguraError`
+  `batch_failed` with the rows in `details.results`. A `conflict` with
+  `reason` `"store_turns_changed"` on `remember` (a turn-off that committed
+  meanwhile) stays a plain `KaguraError`: drop that turn and go on. The
+  write lint code `store_turns_off` of v0.193.0 – v0.194.x is gone on
+  v0.195.0.
+- `StoreTurns.can_turn_off` (memory-cloud v0.195.0 or later, #171): whether
+  this caller could turn the setting off (always the person whose private
+  context it is, also while the workspace is over its capacity); left out
+  of the model when an older server does not send it.
+  `StoreTurns.disabled_reason` may read `"web_session"` (an API key or OAuth
+  token that could otherwise turn it on), and `notice_version` is `"3"`.
+- `MemberAPIKey.issued_by_other` (memory-cloud v0.196.0 or later,
+  memory-cloud#3116, #172): the key was issued by an account other than its
+  holder (a key a workspace owner minted with `mintMemberKey`); such a key
+  acts as a member at most, reaches none of the holder's private contexts
+  and administers nothing. Read from `mintMemberKey` and `listMemberKeys`,
+  printed by `kagura-memory auth list-keys --json`, and left out when an
+  older server does not send it.
+
+### Changed
+
+- **Breaking:** turning stored conversation turns on is no longer offered
+  (memory-cloud v0.195.0, #171). The server refuses it with an API key, an
+  OAuth access token or MCP; a person turns it on in the web UI.
+  `UpdateContextOptions.storeTurns` is typed `false`, and
+  `SetStoreTurnsOptions.enabled` too; `true` from untyped code throws
+  before any request, also on a context whose setting is already on (the
+  server would answer that as an unchanged success). Turning the setting
+  off, reading it and setting the retention period are unchanged.
+- Docs (memory-cloud v0.196.0, memory-cloud#3111 / #3112, #172):
+  `KaguraQuotaError.requiredPlan` is the plan the server names, as sent;
+  from v0.196.0 it can be a lower plan than before and is `null` on the top
+  plan and whenever no plan holds the request (the SDK derives no plan of
+  its own). A plan without file storage refuses an upload with `quotaType`
+  `"storage_bytes"` and `limit` `0`. Checked against memory-cloud up to
+  v0.196.0; `docs/compatibility.md` has the 0.25.0 record.
+
+### Removed
+
+- **Breaking:** `UpdateContextOptions.storeTurnsAck` and
+  `SetStoreTurnsOptions.ack` (#171): memory-cloud v0.195.0 removed
+  `store_turns_ack` from `update_context` (an unknown argument there), and
+  no call of this SDK turns the setting on. A value from untyped code is
+  ignored, never sent.
+
+### Deprecated
+
+- `KaguraStoreTurnsNoticeError` and `StoreTurnsNoticeReply` (#171): the
+  notice refusal and the `status: "notice"` reply answered a turn-on, which
+  this SDK no longer sends (and memory-cloud v0.195.0 no longer gives the
+  MCP reply). Both stay exported so that imports compile.
+
 ## [0.24.0] - 2026-12-04
 
 Catches up with memory-cloud 0.192.0 – 0.193.0 (the removal of the recall

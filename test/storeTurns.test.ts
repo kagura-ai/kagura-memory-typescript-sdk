@@ -3,9 +3,9 @@
  *
  * - The setting: REST `GET` / `PUT /api/v1/contexts/{id}/store-turns`
  *   (`getStoreTurns` / `setStoreTurns`), and MCP `update_context`'s
- *   `store_turns` / `store_turns_ack` (`updateContext`). Turning it on needs
- *   the notice's version: REST answers `409` with `reason`
- *   `store_turns_notice_required`, MCP a reply with `status: "notice"`.
+ *   `store_turns` (`updateContext`). From v0.195.0 only a person in the
+ *   web UI turns it on, so the SDK only reads it and turns it off
+ *   (serverV0195.test.ts).
  * - `get_context_info` and `bootstrap` carry `context.store_turns` only while
  *   the setting is on; a missing key means "do not send".
  * - `list` (`filters.include_turns`), `changes_since`, `bootstrap`
@@ -13,7 +13,7 @@
  *   turns out unless asked.
  * - Refusals: `feature_not_available` with `store_turns_paused`, the
  *   `quota_type`s `turn_memories` / `turns_per_day`, `conflict` with a
- *   `reason`; the lint code `store_turns_off`.
+ *   `reason`; the lint code `store_turns_off` of v0.193.0 – v0.194.x.
  *
  * Every new argument is sent only when set, and a reply without the new
  * keys (an older server) reads as before.
@@ -29,13 +29,9 @@ import {
   KaguraPermissionError,
   KaguraQuotaError,
   KaguraResponseError,
-  KaguraStoreTurnsNoticeError,
+  KaguraStoreTurnsOffError,
 } from "../src/errors.js";
-import type {
-  SetStoreTurnsOptions,
-  StoreTurnsBlock,
-  StoreTurnsNoticeReply,
-} from "../src/index.js";
+import type { SetStoreTurnsOptions, StoreTurnsBlock } from "../src/index.js";
 import { BOOTSTRAP_RESPONSE, readModel } from "../src/pyModels.js";
 import { FakeServer, makeClient } from "./fakeServer.js";
 
@@ -45,7 +41,7 @@ const PATH = `/api/v1/contexts/${CTX}/store-turns`;
 const NOTICE =
   "While this setting is on, each finished conversation turn is stored as it is, for 30 days.";
 
-/** A v0.193.0 `StoreTurnsResponse` (models/schemas.py). */
+/** A v0.194.0 `StoreTurnsResponse` (models/schemas.py). */
 const STATUS_OFF = {
   enabled: false,
   send: false,
@@ -58,10 +54,12 @@ const STATUS_OFF = {
   changed_at: null,
   changed_by: null,
   turn_count: 0,
+  unjudged_count: 0,
+  unjudged_hold_days: 7,
   can_change: true,
   disabled_reason: null,
   notice: NOTICE,
-  notice_version: "1",
+  notice_version: "2",
   also_changed: [],
 };
 
@@ -111,20 +109,13 @@ describe("getStoreTurns / setStoreTurns (REST)", () => {
     expect(err).toBeInstanceOf(KaguraNotFoundError);
   });
 
-  it("setStoreTurns sends only what is given: enabled, ack, and null as the reset", async () => {
+  it("setStoreTurns sends only what is given: enabled: false, and null as the reset", async () => {
     const server = new FakeServer();
-    server.restResults[PATH] = {
-      ...STATUS_OFF,
-      enabled: true,
-      send: true,
-      reason: null,
-      also_changed: ["user_facts_lane"],
-    };
+    server.restResults[PATH] = STATUS_OFF;
     const client = makeClient(server);
     // The options type is reachable from the package entry point.
-    const turnOn: SetStoreTurnsOptions = { contextId: CTX, enabled: true, ack: "1" };
-    const on = await client.setStoreTurns(turnOn);
-    expect(on.also_changed).toEqual(["user_facts_lane"]);
+    const turnOff: SetStoreTurnsOptions = { contextId: CTX, enabled: false };
+    expect(await client.setStoreTurns(turnOff)).toEqual(STATUS_OFF);
     await client.setStoreTurns({ contextId: CTX, turnRetentionDays: null });
     await client.setStoreTurns({
       contextId: CTX,
@@ -133,7 +124,7 @@ describe("getStoreTurns / setStoreTurns (REST)", () => {
     });
     const puts = server.requests.filter((r) => r.method === "PUT");
     expect(puts.map((r) => r.body)).toEqual([
-      { enabled: true, ack: "1" },
+      { enabled: false },
       { turn_retention_days: null },
       { enabled: false, turn_retention_days: 90 },
     ]);
@@ -146,8 +137,9 @@ describe("getStoreTurns / setStoreTurns (REST)", () => {
     await expect(client.setStoreTurns({ contextId: CTX })).rejects.toThrow(
       "setStoreTurns needs enabled, turnRetentionDays or both",
     );
+    // An `ack` from untyped code is not sent and does not count as a change.
     await expect(
-      client.setStoreTurns({ contextId: CTX, ack: "1" }),
+      client.setStoreTurns({ contextId: CTX, ack: "3" } as unknown as SetStoreTurnsOptions),
     ).rejects.toThrow("needs enabled");
     for (const days of [0, 366, 1.5]) {
       await expect(
@@ -157,53 +149,6 @@ describe("getStoreTurns / setStoreTurns (REST)", () => {
       );
     }
     expect(server.requests).toEqual([]);
-  });
-
-  it("the notice refusal (409 store_turns_notice_required) is a KaguraStoreTurnsNoticeError", async () => {
-    const server = new FakeServer();
-    server.restResponses[PATH] = restError(
-      409,
-      "RES-002",
-      "Show the notice to the user and send its version as ack.",
-      {
-        reason: "store_turns_notice_required",
-        notice_version: "1",
-        notice: NOTICE,
-      },
-    );
-    const err = await makeClient(server)
-      .setStoreTurns({ contextId: CTX, enabled: true })
-      .catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(KaguraStoreTurnsNoticeError);
-    const notice = err as KaguraStoreTurnsNoticeError;
-    expect(notice.notice).toBe(NOTICE);
-    expect(notice.noticeVersion).toBe("1");
-    expect(notice.code).toBe("RES-002");
-    expect(notice.details.reason).toBe("store_turns_notice_required");
-    expect(notice.message).toBe(
-      "HTTP 409: Show the notice to the user and send its version as ack.",
-    );
-  });
-
-  it("the other 409 refusals keep their reason", async () => {
-    for (const reason of [
-      "store_turns_private_only",
-      "store_turns_share_key",
-      "store_turns_mark_off",
-      "store_turns_changed",
-    ]) {
-      const server = new FakeServer();
-      server.restResponses[PATH] = restError(409, "RES-002", "Refused.", {
-        reason,
-      });
-      const err = await makeClient(server)
-        .setStoreTurns({ contextId: CTX, enabled: true, ack: "1" })
-        .catch((e: unknown) => e);
-      expect(err).toBeInstanceOf(KaguraError);
-      expect(err).not.toBeInstanceOf(KaguraStoreTurnsNoticeError);
-      expect((err as KaguraError).code).toBe("RES-002");
-      expect((err as KaguraError).details.reason).toBe(reason);
-    }
   });
 
   it("a deployment or plan gate (403 FEAT-001) is a KaguraFeatureNotAvailableError", async () => {
@@ -218,7 +163,7 @@ describe("getStoreTurns / setStoreTurns (REST)", () => {
       },
     );
     const err = await makeClient(server)
-      .setStoreTurns({ contextId: CTX, enabled: true, ack: "1" })
+      .setStoreTurns({ contextId: CTX, turnRetentionDays: 60 })
       .catch((e: unknown) => e);
     expect(err).toBeInstanceOf(KaguraFeatureNotAvailableError);
     expect((err as KaguraFeatureNotAvailableError).gate).toBe("deployment");
@@ -243,7 +188,7 @@ describe("getStoreTurns / setStoreTurns (REST)", () => {
   });
 });
 
-describe("updateContext({ storeTurns, storeTurnsAck }) (MCP)", () => {
+describe("updateContext({ storeTurns: false }) (MCP)", () => {
   /** update_context's inputSchema properties at v0.192.0. */
   const DECLARED_V0192 = [
     "context_id",
@@ -256,19 +201,20 @@ describe("updateContext({ storeTurns, storeTurnsAck }) (MCP)", () => {
     "usage_guide",
   ];
 
-  it("sends both only when set", async () => {
+  it("sends store_turns only when set, and never store_turns_ack", async () => {
     const server = new FakeServer();
     server.declaredArguments = {
-      update_context: [...DECLARED_V0192, "store_turns", "store_turns_ack"],
+      update_context: [...DECLARED_V0192, "store_turns"],
     };
     const client = makeClient(server);
     await client.updateContext({ contextId: CTX, summary: "s" });
     await client.updateContext({ contextId: CTX, storeTurns: false });
+    // An option the SDK removed, from untyped code: ignored, never sent.
     await client.updateContext({
       contextId: CTX,
-      storeTurns: true,
-      storeTurnsAck: "1",
-    });
+      storeTurns: false,
+      storeTurnsAck: "3",
+    } as unknown as Parameters<typeof client.updateContext>[0]);
     expect(server.toolCallArgs(0)).toEqual({ context_id: CTX, summary: "s" });
     expect(server.toolCallArgs(1)).toEqual({
       context_id: CTX,
@@ -276,61 +222,24 @@ describe("updateContext({ storeTurns, storeTurnsAck }) (MCP)", () => {
     });
     expect(server.toolCallArgs(2)).toEqual({
       context_id: CTX,
-      store_turns: true,
-      store_turns_ack: "1",
+      store_turns: false,
     });
   });
 
-  it("refuses storeTurnsAck without storeTurns: true, before any request", async () => {
+  it("a success with storeTurns: false is returned as sent", async () => {
     const server = new FakeServer();
-    const client = makeClient(server);
-    await expect(
-      client.updateContext({ contextId: CTX, storeTurnsAck: "1" }),
-    ).rejects.toThrow("storeTurnsAck is sent together with storeTurns: true");
-    await expect(
-      client.updateContext({
-        contextId: CTX,
-        storeTurns: false,
-        storeTurnsAck: "1",
-      }),
-    ).rejects.toThrow("storeTurnsAck");
-    expect(server.requests).toEqual([]);
-  });
-
-  it("returns the notice (status: notice) as a reply, not an error", async () => {
-    const server = new FakeServer();
-    const reply: StoreTurnsNoticeReply = {
-      status: "notice",
-      notice_version: "1",
-      notice: NOTICE,
-      message:
-        'Nothing changed. Show the notice to the user. When they agree, call update_context again with store_turns=true and store_turns_ack="1".',
+    const reply = {
+      status: "success",
+      message: "Context 'dev' updated successfully. New conversation turns are refused from now on.",
+      updated_fields: ["store_turns"],
+      context_id: CTX,
     };
     server.toolResults.update_context = reply;
     const result = await makeClient(server).updateContext({
       contextId: CTX,
-      storeTurns: true,
+      storeTurns: false,
     });
     expect(result).toEqual(reply);
-  });
-
-  it("a success carries the block and also_changed as sent", async () => {
-    const server = new FakeServer();
-    server.toolResults.update_context = {
-      status: "success",
-      message: "Context 'dev' updated successfully.",
-      updated_fields: ["store_turns"],
-      store_turns: BLOCK_ON,
-      also_changed: ["user_facts_lane"],
-      context_id: CTX,
-    };
-    const result = await makeClient(server).updateContext({
-      contextId: CTX,
-      storeTurns: true,
-      storeTurnsAck: "1",
-    });
-    expect(result.store_turns).toEqual(BLOCK_ON);
-    expect(result.also_changed).toEqual(["user_facts_lane"]);
   });
 
   it("a conflict keeps its reason; an agent credential is a KaguraPermissionError", async () => {
@@ -365,7 +274,7 @@ describe("updateContext({ storeTurns, storeTurnsAck }) (MCP)", () => {
     const server = new FakeServer();
     server.declaredArguments = { update_context: DECLARED_V0192 };
     const err = await makeClient(server)
-      .updateContext({ contextId: CTX, storeTurns: true })
+      .updateContext({ contextId: CTX, storeTurns: false })
       .catch((e: unknown) => e);
     expect((err as KaguraError).code).toBe("invalid_argument");
   });
@@ -605,7 +514,7 @@ describe("writing turns: refusals, quotas and lint", () => {
     },
   );
 
-  it("the store_turns_off lint entry passes through", async () => {
+  it("the store_turns_off lint entry of v0.193.0 – v0.194.x passes through", async () => {
     const server = new FakeServer();
     const lint = [
       {
@@ -652,15 +561,18 @@ describe("the documented sending contract (README, Stored conversation turns)", 
     turn: { user: string; assistant: string },
   ): Promise<boolean> {
     if (block?.send !== true) return false;
-    const result = await client.remember({
-      contextId: CTX,
-      type: block.type,
-      summary: turn.user.slice(0, 80),
-      content: `user: ${turn.user}\nassistant: ${turn.assistant}`,
-    });
-    return !(result.lint ?? []).some(
-      (entry) => entry.code === "store_turns_off",
-    );
+    try {
+      await client.remember({
+        contextId: CTX,
+        type: block.type,
+        summary: turn.user.slice(0, 80),
+        content: `user: ${turn.user}\nassistant: ${turn.assistant}`,
+      });
+    } catch (e) {
+      if (e instanceof KaguraStoreTurnsOffError) return false;
+      throw e;
+    }
+    return true;
   }
 
   it("sends nothing without the block or while it says send: false", async () => {
@@ -684,10 +596,30 @@ describe("the documented sending contract (README, Stored conversation turns)", 
     });
   });
 
+  it("stops on the store_turns_off conflict (v0.195.0+)", async () => {
+    const server = new FakeServer();
+    server.toolResults.remember = {
+      status: "error",
+      error: "conflict",
+      message: "This context does not store conversation turns. Nothing was stored.",
+      reason: "store_turns_off",
+    };
+    const client = makeClient(server);
+    const turn = { user: "What is due today?", assistant: "The report." };
+    expect(await storeTurn(client, BLOCK_ON, turn)).toBe(false);
+  });
+
   it("rememberBatch returns the stop conditions on each item's row instead of throwing", async () => {
-    // Shapes from the server's per-item mapping (remember_batch, #3091).
+    // Shapes from the server's per-item mapping (remember_batch, #3091,
+    // #3104: a conflict row carries its reason).
     const results = [
-      { index: 0, status: "success", memory_id: "m-1", lint: [{ code: "store_turns_off" }] },
+      {
+        index: 0,
+        status: "error",
+        error: "conflict",
+        message: "This context does not store conversation turns. Nothing was stored.",
+        reason: "store_turns_off",
+      },
       {
         index: 1,
         status: "error",
@@ -703,23 +635,25 @@ describe("the documented sending contract (README, Stored conversation turns)", 
         message: "full",
         quota_type: "turn_memories",
       },
+      { index: 3, status: "success", memory_id: "m-4", scope: "persistent" },
     ];
     const server = new FakeServer();
     server.toolResults.remember_batch = {
       status: "partial",
       results,
-      count: 3,
+      count: 4,
       succeeded: 1,
       candidates: 0,
-      failed: 2,
+      failed: 3,
       skipped: 0,
     };
     const item = { type: "conversation", summary: "Turn", content: "user: a\nassistant: b" };
     const reply = await makeClient(server).rememberBatch({
       contextId: CTX,
-      items: [item, item, item],
+      items: [item, item, item, { ...item, type: "note" }],
     });
-    expect(reply.results[0]?.lint).toEqual([{ code: "store_turns_off" }]);
+    expect(reply.results[0]?.error).toBe("conflict");
+    expect(reply.results[0]?.reason).toBe("store_turns_off");
     expect(reply.results[1]).toMatchObject({ store_turns_paused: "plan" });
     expect(reply.results[2]).toMatchObject({ quota_type: "turn_memories" });
   });

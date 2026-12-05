@@ -70,6 +70,7 @@ export {
   KaguraResponseError,
   KaguraServiceUnavailableError,
   KaguraStoreTurnsNoticeError,
+  KaguraStoreTurnsOffError,
   KaguraVersionConflictError,
   KaguraContextNotInAccessListError,
   KaguraCryptoError,
