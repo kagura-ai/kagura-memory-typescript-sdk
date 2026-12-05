@@ -6,6 +6,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-05
+
+Catches up with memory-cloud 0.194.0 – 0.196.0 (the unjudged stored turns,
+the refusal of a conversation write to a context that does not store turns,
+turning stored turns on left to the web UI, and keys issued by another
+account) (#170, #171, #172).
+
 ### Added
 
 - `StoreTurns.unjudged_count` and `StoreTurns.unjudged_hold_days`
@@ -3922,7 +3929,8 @@ Initial release — a TypeScript port of the
 - Dual ESM + CJS builds with bundled `.d.ts`; zero runtime dependencies;
   Node.js >= 18.
 
-[Unreleased]: https://github.com/kagura-ai/kagura-memory-typescript-sdk/compare/v0.24.0...HEAD
+[Unreleased]: https://github.com/kagura-ai/kagura-memory-typescript-sdk/compare/v0.25.0...HEAD
+[0.25.0]: https://github.com/kagura-ai/kagura-memory-typescript-sdk/compare/v0.24.0...v0.25.0
 [0.24.0]: https://github.com/kagura-ai/kagura-memory-typescript-sdk/compare/v0.23.0...v0.24.0
 [0.23.0]: https://github.com/kagura-ai/kagura-memory-typescript-sdk/compare/v0.22.0...v0.23.0
 [0.22.0]: https://github.com/kagura-ai/kagura-memory-typescript-sdk/compare/v0.21.0...v0.22.0
