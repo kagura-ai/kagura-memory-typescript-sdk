@@ -24,7 +24,15 @@ import { FakeServer, makeClient } from "./fakeServer.js";
 
 const CTX = "c0ffee00-0000-4000-8000-000000000001";
 
-function capRefusal(requiredPlan: string | null): Record<string, unknown> {
+function capRefusal(requiredPlan: string | null | undefined): Record<string, unknown> {
+  // `undefined`: the keys are left out, as an MCP envelope drops None values.
+  const plan: Record<string, unknown> =
+    requiredPlan === undefined
+      ? {}
+      : {
+          required_plan: requiredPlan,
+          required_plan_display: requiredPlan === null ? null : "Pro",
+        };
   return {
     status: "error",
     error: "quota_exceeded",
@@ -33,26 +41,30 @@ function capRefusal(requiredPlan: string | null): Record<string, unknown> {
     quota_type: "memories",
     current: 1200,
     limit: 1200,
-    required_plan: requiredPlan,
-    required_plan_display: requiredPlan === null ? null : "Pro",
+    ...plan,
     current_plan: "free",
   };
 }
 
 describe("required_plan of a quota refusal (v0.196.0)", () => {
-  it("null stays null: no plan holds the request, and no plan is derived", async () => {
-    const server = new FakeServer();
-    server.toolResults.remember = capRefusal(null);
-    const err = await makeClient(server)
-      .remember({ contextId: CTX, summary: "s", content: "c" })
-      .catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(KaguraQuotaError);
-    const quota = err as KaguraQuotaError;
-    expect(quota.gate).toBe("quota");
-    expect(quota.requiredPlan).toBeNull();
-    expect(quota.requiredPlanDisplay).toBeNull();
-    expect(cliErrorMessage(quota)).not.toContain("Required plan");
-  });
+  for (const [label, plan] of [
+    ["absent (MCP drops None values)", undefined],
+    ["null (as REST details may keep it)", null],
+  ] as const) {
+    it(`${label}: no plan holds the request, and no plan is derived`, async () => {
+      const server = new FakeServer();
+      server.toolResults.remember = capRefusal(plan);
+      const err = await makeClient(server)
+        .remember({ contextId: CTX, summary: "s", content: "c" })
+        .catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(KaguraQuotaError);
+      const quota = err as KaguraQuotaError;
+      expect(quota.gate).toBe("quota");
+      expect(quota.requiredPlan).toBeNull();
+      expect(quota.requiredPlanDisplay).toBeNull();
+      expect(cliErrorMessage(quota)).not.toContain("Required plan");
+    });
+  }
 
   it("the plan the server names is kept as sent", async () => {
     const server = new FakeServer();
