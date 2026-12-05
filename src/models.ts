@@ -375,11 +375,12 @@ export interface ContextDetail {
  * `store_turns`): read the block once per session; send only when `send`
  * is `true`; one `remember` per finished turn with `type` set to
  * {@link type}, the turn unchanged as `content` and a short `summary` (no
- * pin, guardrail, supersede or link); stop for the session on the lint code
- * `store_turns_off`, a refusal with
+ * pin, guardrail, supersede or link); stop for the session on a
+ * `KaguraStoreTurnsOffError` (memory-cloud v0.195.0+; the lint code
+ * `store_turns_off` on v0.193.0 – v0.194.x), a refusal with
  * `KaguraFeatureNotAvailableError.storeTurnsPaused`, or a
  * `KaguraQuotaError` whose `quotaType` is `turn_memories` or
- * `turns_per_day`; never turn the setting on from unattended code.
+ * `turns_per_day`. Only a person turns the setting on, in the web UI.
  */
 export interface StoreTurnsBlock {
   /** Always `true`: the block is sent only while the setting is on. */
@@ -450,16 +451,26 @@ export interface StoreTurns {
   can_change: boolean;
   /**
    * Why `can_change` is `false`: `"permission"`, `"deployment"`,
-   * `"not_private"`, `"share_key"`, `"plan"` or `"mark_off"` (the context's
-   * `user_fact_mark` is `off`); `null` otherwise.
+   * `"not_private"`, `"share_key"`, `"plan"`, `"mark_off"` (the context's
+   * `user_fact_mark` is `off`) or, from memory-cloud v0.195.0 (#3104),
+   * `"web_session"`: this caller may, but only from a web session, so an
+   * API key or an OAuth access token (every SDK credential) reads it when
+   * nothing else blocks turning it on. `null` otherwise. Typed `string`, so
+   * a newer value passes.
    */
   disabled_reason?: string | null;
-  /** The notice to show the person before turning it on. */
+  /**
+   * Whether this caller could turn it off now (memory-cloud v0.195.0+,
+   * #3104): always for the person whose private context it is, also while
+   * the workspace is over its capacity. Absent from an older server.
+   */
+  can_turn_off?: boolean;
+  /** The notice a person reads before turning it on in the web UI. */
   notice: string;
   /**
    * The notice's version, a plain string (memory-cloud v0.193.0 sent `"1"`,
-   * v0.194.0 `"2"`; it changes whenever the notice text does). Pass on the
-   * version the server gave, never a fixed one.
+   * v0.194.0 `"2"`, v0.195.0 `"3"`; it changes whenever the notice text
+   * does). Contexts turned on under an older version stay on.
    */
   notice_version: string;
   /**
@@ -471,10 +482,14 @@ export interface StoreTurns {
 }
 
 /**
- * The reply of `updateContext({ storeTurns: true })` without (or with a
- * stale) `storeTurnsAck` (memory-cloud v0.193.0+, #3091): nothing in the
- * call was applied. Show {@link notice} to the person; only once they agree,
- * call again with `storeTurns: true, storeTurnsAck: notice_version`.
+ * The reply of `update_context(store_turns=true)` without a current
+ * acknowledgement on memory-cloud v0.193.0 – v0.194.x (#3091): nothing in
+ * the call was applied.
+ *
+ * @deprecated memory-cloud v0.195.0 (#3104) no longer sends it, and SDK
+ *   0.25.0 no longer turns the setting on, so `updateContext` does not
+ *   return it. Kept so that code which imports the type still compiles;
+ *   it will be removed in a later release.
  */
 export interface StoreTurnsNoticeReply {
   status: "notice";
@@ -1890,10 +1905,11 @@ export interface RememberResult {
   /**
    * Advisory hints about a write that will recall poorly (v0.65.0+), each
    * `{code, hint, subject?, …}`. Codes are plain strings, so a newer one
-   * passes; memory-cloud v0.193.0 (#3091) adds `store_turns_off`, listed
-   * first: a memory of type `conversation` written to a context whose
-   * `store_turns` setting is off is stored as an ordinary memory. A client
-   * that sends turns stops for the session on it.
+   * passes. memory-cloud v0.193.0 – v0.194.x (#3091) send
+   * `store_turns_off`, listed first, for a memory of type `conversation`
+   * stored as an ordinary memory in a context that does not store turns;
+   * from v0.195.0 (#3104) such a write is refused instead
+   * (`KaguraStoreTurnsOffError`) and the lint code is gone.
    */
   lint?: Array<Record<string, unknown>>;
   /**
@@ -3204,8 +3220,8 @@ export interface ListMatchingResponse extends ContextEcho {
  * `skipped` (the rest of a rolled-back atomic batch) or `error` (`error` /
  * `message`: e.g. `invalid_argument`, `missing_fields`, `validation_error`,
  * `quota_exceeded`, `payload_too_large` with `limit` / `actual`,
- * `forbidden`, `dedupe_unavailable`). All plain `string`; keys a newer
- * server adds pass through.
+ * `forbidden`, `dedupe_unavailable`, or `conflict` with a {@link reason}).
+ * All plain `string`; keys a newer server adds pass through.
  */
 export interface RememberBatchItemResult {
   index: number;
@@ -3214,6 +3230,13 @@ export interface RememberBatchItemResult {
   scope?: string | null;
   error?: string | null;
   message?: string | null;
+  /**
+   * The `reason` of a `conflict` row. `"store_turns_off"` (memory-cloud
+   * v0.195.0+, #3104): a `conversation` item to a context that does not
+   * store turns, nothing stored; a client that sends turns stops for the
+   * session on it, as on a `KaguraStoreTurnsOffError` from `remember`.
+   */
+  reason?: string | null;
   candidate?: Record<string, unknown> | null;
   persistence?: Record<string, unknown> | null;
   lint?: Record<string, unknown>[] | null;

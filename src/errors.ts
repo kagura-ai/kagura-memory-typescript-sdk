@@ -572,17 +572,36 @@ export class KaguraFeatureNotAvailableError extends KaguraError {
 }
 
 /**
- * Turning a context's `store_turns` on over REST needs the acknowledgement
- * of a notice (memory-cloud v0.193.0+, #3091): `setStoreTurns({ enabled:
- * true })` without `ack`, or with an `ack` that is not the current notice's
- * version, answers `409` with `reason` `store_turns_notice_required` and
- * changes nothing.
+ * A `conversation` write to a context that does not store turns
+ * (memory-cloud v0.195.0+, #3104): `remember`, `update_memory` with
+ * `externalId`, or an edit that would give a memory the type
+ * `conversation`, refused with `conflict` and `details.reason`
+ * `"store_turns_off"`. Nothing was stored. It holds for a context whose
+ * `store_turns` setting is off and for every context that cannot store
+ * turns (shared, public, resource and connector contexts).
  *
- * Show {@link notice} to the person who owns the context; only once they
- * agree, call again with `ack` set to {@link noticeVersion}. Never send the
- * acknowledgement on the person's behalf. The MCP `update_context` tool
- * answers the same case as a reply with `status: "notice"`, not as an
- * error (see `KaguraClient.updateContext`).
+ * A client that sends turns reads it as "this context does not store
+ * turns": stop sending turns for the session, and do not retry. Before
+ * v0.195.0 the server stored such a write as an ordinary memory with the
+ * lint code `store_turns_off`; that lint is gone.
+ *
+ * {@link code} stays the server's (`"conflict"`), and `details.reason` is
+ * `"store_turns_off"`, as on every other conflict. `rememberBatch` does
+ * not throw it for an item: the item's row carries `error` `"conflict"`
+ * and `reason` `"store_turns_off"`.
+ */
+export class KaguraStoreTurnsOffError extends KaguraError {}
+
+/**
+ * Turning a context's `store_turns` on over REST needed the
+ * acknowledgement of a notice (memory-cloud v0.193.0 – v0.194.x, #3091):
+ * `409` with `reason` `store_turns_notice_required`.
+ *
+ * @deprecated From memory-cloud v0.195.0 (#3104) only a person in the web
+ *   UI turns the setting on, and this SDK no longer sends `enabled: true`
+ *   or an acknowledgement (0.25.0), so it is not thrown. Kept so that code
+ *   which imports it still compiles; it will be removed in a later
+ *   release.
  */
 export class KaguraStoreTurnsNoticeError extends KaguraError {
   /** The notice to show before turning the setting on; `""` when the server sent none. */

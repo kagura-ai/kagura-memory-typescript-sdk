@@ -1045,6 +1045,9 @@ export const STORE_TURNS: Model = {
     whenSent("unjudged_hold_days", nullable("int")),
     required("can_change", "bool"),
     optional("disabled_reason", nullable("str")),
+    // memory-cloud v0.195.0 (#3104): left out when an older server does
+    // not send it.
+    whenSent("can_turn_off", "bool"),
     required("notice", "str"),
     required("notice_version", "str"),
     optional("also_changed", listOf("str"), []),

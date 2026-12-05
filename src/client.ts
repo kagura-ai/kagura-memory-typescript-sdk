@@ -13,6 +13,7 @@ import {
   KaguraPermissionError,
   KaguraResponseError,
   KaguraStoreTurnsNoticeError,
+  KaguraStoreTurnsOffError,
   // Referenced only from JSDoc {@link} on the plan-gated options.
   KaguraCapacityLockedError,
   KaguraFeatureNotAvailableError,
@@ -215,7 +216,9 @@ function contextSegment(contextId: string): string {
  * as its typed error, or `null` to leave it to the plain status mapping:
  *
  * - `409` with `reason` `store_turns_notice_required` →
- *   {@link KaguraStoreTurnsNoticeError} with the notice and its version;
+ *   {@link KaguraStoreTurnsNoticeError} with the notice and its version
+ *   (a server from v0.193.0 to v0.194.x; the SDK no longer sends the
+ *   turn-on that drew it);
  * - a plan or deployment gate (`403 FEAT-001`) or a quota →
  *   {@link KaguraFeatureNotAvailableError} / {@link KaguraQuotaError};
  * - another `403` (not the owner, an agent credential) →
@@ -862,34 +865,22 @@ export interface UpdateContextOptions {
   /** Locked contexts cannot be deleted. */
   isLocked?: boolean;
   /**
-   * Store whole conversation turns in this context (memory-cloud v0.193.0+,
-   * #3091), sent as `store_turns` only when set. Context owner or workspace
-   * owner/admin, with a user credential (an agent credential is refused,
-   * `permission_denied`). `true` without {@link storeTurnsAck} (or with a
-   * stale one) changes nothing in the call and returns a
-   * {@link StoreTurnsNoticeReply} (`status: "notice"`): show its `notice` to
-   * the person and, only once they agree, call again with `storeTurns:
-   * true, storeTurnsAck: reply.notice_version`. Never acknowledge on their
-   * behalf, and never turn it on from unattended code. Turning it on also
-   * turns the context's user facts lane on (`also_changed:
-   * ["user_facts_lane"]` in the reply); `false` turns it off and deletes
-   * nothing. Only for a private context (not public, no resource id, no
-   * share key, not a connector destination); refusals are `conflict` errors
-   * with `details.reason` `store_turns_private_only`,
-   * `store_turns_share_key`, `store_turns_mark_off` (the context's
-   * `user_fact_mark` is `off`) or `store_turns_changed`, and
-   * {@link KaguraFeatureNotAvailableError} where the deployment or the plan
-   * does not allow it. A server before v0.193.0 (from v0.82.0) refuses the
-   * argument with `invalid_argument`.
+   * `false` turns the context's stored conversation turns off (memory-cloud
+   * v0.193.0+, #3091), sent as `store_turns` only when set; it deletes
+   * nothing. From v0.195.0 (#3104) the creator of the private context may
+   * turn it off with a user credential whatever their workspace role, and
+   * while the workspace is over its capacity; otherwise the context owner
+   * or a workspace owner/admin (an agent credential is refused,
+   * `permission_denied`). A server before v0.193.0 (from v0.82.0) refuses
+   * the argument with `invalid_argument`.
+   *
+   * Only `false`: from memory-cloud v0.195.0 only a person in the web UI
+   * turns the setting on, after reading its notice, and the server refuses
+   * `store_turns=true` over MCP (`permission_denied`). `true` throws before
+   * any request (SDK 0.25.0 removed the turn-on and `storeTurnsAck`; a
+   * `storeTurnsAck` from untyped code is ignored, never sent).
    */
-  storeTurns?: boolean;
-  /**
-   * The `notice_version` of the notice the person agreed to, sent as
-   * `store_turns_ack` only when set (memory-cloud v0.193.0+). Only together
-   * with `storeTurns: true`: anything else throws before any request (the
-   * server would refuse it with `validation_error`).
-   */
-  storeTurnsAck?: string;
+  storeTurns?: false;
 }
 
 /**
@@ -899,17 +890,13 @@ export interface UpdateContextOptions {
 export interface SetStoreTurnsOptions {
   contextId: string;
   /**
-   * Turn the setting on or off. `true` needs {@link ack}; without it (or
-   * with a stale one) the call throws {@link KaguraStoreTurnsNoticeError}
-   * and changes nothing.
+   * `false` turns the setting off; it deletes nothing. Only `false`: from
+   * memory-cloud v0.195.0 (#3104) an API key or an OAuth access token
+   * cannot turn it on (`403`, a person does it in the web UI), and `true`
+   * throws before any request (SDK 0.25.0 removed the turn-on and `ack`;
+   * an `ack` from untyped code is ignored, never sent).
    */
-  enabled?: boolean;
-  /**
-   * The `notice_version` of the notice the person agreed to (from
-   * `getStoreTurns()` or the {@link KaguraStoreTurnsNoticeError}). Never
-   * send it on the person's behalf.
-   */
-  ack?: string;
+  enabled?: false;
   /**
    * The context's retention period for stored turns, a whole number of
    * days from 1 to 365; `null` resets it to the deployment's default, and
@@ -3190,6 +3177,11 @@ export class KaguraClient {
     if (conflict !== null) {
       return conflict;
     }
+    if (code === "conflict" && result.reason === "store_turns_off") {
+      // memory-cloud v0.195.0 (#3104): a `conversation` write to a context
+      // that does not store turns; nothing stored.
+      return new KaguraStoreTurnsOffError(failure);
+    }
     const gated = gateError(
       result,
       code ?? null,
@@ -4890,33 +4882,25 @@ export class KaguraClient {
   /**
    * Update an existing context's settings.
    *
-   * With `storeTurns` (memory-cloud v0.193.0+, #3091) the reply can be a
-   * notice instead of a success: `storeTurns: true` without a current
-   * `storeTurnsAck` returns `{status: "notice", notice, notice_version,
-   * message}` ({@link StoreTurnsNoticeReply}) and nothing in the call is
-   * applied. Check `result.status === "notice"`, show the notice to the
-   * person and call again with `storeTurnsAck` only once they agree. A
-   * success with `storeTurns` carries `store_turns` (the
-   * {@link StoreTurnsBlock}, while on) and, when the lane was turned on with
-   * it, `also_changed: ["user_facts_lane"]`.
+   * `storeTurns: false` (memory-cloud v0.193.0+, #3091) turns stored
+   * conversation turns off; the success carries no `store_turns` block
+   * then. Turning them on is not possible here: from v0.195.0 (#3104) only
+   * a person in the web UI does it.
    *
-   * @throws Error before any request when `storeTurnsAck` is set without
-   *   `storeTurns: true`.
-   * @throws KaguraError with `code` `"conflict"` and `details.reason` for a
-   *   `store_turns` refusal (`store_turns_private_only`,
-   *   `store_turns_share_key`, `store_turns_mark_off`,
-   *   `store_turns_changed`), or for making public / giving a resource id
-   *   to a context that stores turns or still holds stored turns
-   *   (`store_turns_on`, `stored_turns_remain`).
-   * @throws KaguraFeatureNotAvailableError when the deployment or the plan
-   *   does not allow `store_turns`.
-   * @throws KaguraPermissionError when the caller is not the context owner
-   *   or a workspace owner/admin, or uses an agent credential to change
-   *   `store_turns`.
+   * @throws Error before any request when `storeTurns` is `true`.
+   * @throws KaguraError with `code` `"conflict"` and `details.reason` for
+   *   making public / giving a resource id to a context that stores turns
+   *   or still holds stored turns (`store_turns_on`, `stored_turns_remain`),
+   *   or `store_turns_changed` when the context changed hands meanwhile.
+   * @throws KaguraPermissionError when the caller may not change
+   *   `store_turns` (not the owner, an agent credential).
    */
   async updateContext(options: UpdateContextOptions): Promise<ToolResult> {
-    if (isSet(options.storeTurnsAck) && options.storeTurns !== true) {
-      throw new Error("storeTurnsAck is sent together with storeTurns: true");
+    if ((options.storeTurns as unknown) === true) {
+      throw new Error(
+        "storeTurns: true is not supported: a person turns stored conversation turns on in the web UI " +
+          "(memory-cloud v0.195.0+); storeTurns: false turns them off",
+      );
     }
     const args: Record<string, unknown> = { context_id: options.contextId };
     if (options.displayName !== undefined) {
@@ -4942,9 +4926,6 @@ export class KaguraClient {
     }
     if (isSet(options.storeTurns)) {
       args.store_turns = options.storeTurns;
-    }
-    if (isSet(options.storeTurnsAck)) {
-      args.store_turns_ack = options.storeTurnsAck;
     }
     return this.callToolChecked("update_context", args);
   }
@@ -5191,7 +5172,9 @@ export class KaguraClient {
    * how many of them the user-fact mark has not judged yet
    * (`unjudged_count`) and how long such a turn is held past the period
    * (`unjudged_hold_days`), whether this caller could turn it on now
-   * (`can_change` / `disabled_reason`) and the notice with its version
+   * (`can_change` / `disabled_reason`; from v0.195.0 an API key or OAuth
+   * token that otherwise could reads `disabled_reason` `"web_session"`)
+   * or off (`can_turn_off`, v0.195.0+), and the notice with its version
    * ({@link StoreTurns}). For the per-session check of a client that
    * sends turns, read `context.store_turns` of {@link getContextInfo} or
    * {@link bootstrap} instead.
@@ -5207,45 +5190,42 @@ export class KaguraClient {
   }
 
   /**
-   * Change a context's `store_turns` setting or its retention period
-   * (memory-cloud v0.193.0+, #3091): REST `PUT
-   * /api/v1/contexts/{id}/store-turns`. The context owner or a workspace
-   * owner/admin, with a user credential (an agent credential is refused).
-   * Only the options given are sent; `turnRetentionDays: null` is sent as
-   * `null` (the reset), `undefined` is not sent.
+   * Turn a context's `store_turns` setting off or change its retention
+   * period (memory-cloud v0.193.0+, #3091): REST `PUT
+   * /api/v1/contexts/{id}/store-turns`, with a user credential (an agent
+   * credential is refused). Only the options given are sent;
+   * `turnRetentionDays: null` is sent as `null` (the reset), `undefined` is
+   * not sent. Returns the setting after the change.
    *
-   * Turning it on (`enabled: true`) needs `ack` equal to the current
-   * notice's `notice_version`: show the notice (from {@link getStoreTurns},
-   * or the {@link KaguraStoreTurnsNoticeError} a call without `ack` throws)
-   * to the person, and send `ack` only once they agree. Never acknowledge
-   * on their behalf or from unattended code. Turning it on also turns the
-   * context's user facts lane on (`also_changed: ["user_facts_lane"]`);
-   * turning it off deletes nothing. Sending the stored value changes
-   * nothing. Returns the setting after the change.
+   * `enabled: false` turns it off and deletes nothing; from v0.195.0
+   * (#3104) the creator of the private context may do it whatever their
+   * workspace role, also while the workspace is over its capacity
+   * (`can_turn_off` on {@link getStoreTurns}). The retention period takes
+   * the context owner or a workspace owner/admin. Turning the setting on is
+   * not possible with an API key or an OAuth access token from v0.195.0
+   * (a person does it in the web UI), so this method does not offer it.
    *
    * @throws Error before any request: neither `enabled` nor
-   *   `turnRetentionDays` is given, or `turnRetentionDays` is not a whole
-   *   number from 1 to 365 (or `null`).
-   * @throws KaguraStoreTurnsNoticeError when turning it on without a
-   *   current `ack` (`409`, `reason` `store_turns_notice_required`).
-   * @throws KaguraFeatureNotAvailableError when the deployment or the plan
-   *   does not allow it (`403 FEAT-001`, `gate` `deployment` or `plan`).
-   * @throws KaguraPermissionError when the caller is not the context owner
-   *   or a workspace owner/admin, or uses an agent credential (`403`).
+   *   `turnRetentionDays` is given, `enabled` is `true`, or
+   *   `turnRetentionDays` is not a whole number from 1 to 365 (or `null`).
+   * @throws KaguraPermissionError when the caller may not change it (not
+   *   the owner, an agent credential; `403`).
    * @throws KaguraError with `code` `"RES-002"` and `details.reason`
-   *   `store_turns_private_only`, `store_turns_share_key`,
-   *   `store_turns_mark_off` or `store_turns_changed` for another refusal
+   *   `store_turns_changed` when the context changed hands meanwhile
    *   (`409`).
    * @throws KaguraNotFoundError when the context does not exist or the
    *   caller cannot reach it, and on a server before v0.193.0.
    */
   async setStoreTurns(options: SetStoreTurnsOptions): Promise<StoreTurns> {
+    if ((options.enabled as unknown) === true) {
+      throw new Error(
+        "enabled: true is not supported: a person turns stored conversation turns on in the web UI " +
+          "(memory-cloud v0.195.0+); enabled: false turns them off",
+      );
+    }
     const body: Record<string, unknown> = {};
     if (isSet(options.enabled)) {
       body.enabled = options.enabled;
-    }
-    if (isSet(options.ack)) {
-      body.ack = options.ack;
     }
     if (options.turnRetentionDays !== undefined) {
       const days = options.turnRetentionDays;
