@@ -1039,6 +1039,10 @@ export const STORE_TURNS: Model = {
     optional("changed_at", nullable("datetime")),
     optional("changed_by", nullable("str")),
     required("turn_count", "int"),
+    // memory-cloud v0.194.0 (#3098): left out when an older server does
+    // not send them.
+    whenSent("unjudged_count", nullable("int")),
+    whenSent("unjudged_hold_days", nullable("int")),
     required("can_change", "bool"),
     optional("disabled_reason", nullable("str")),
     required("notice", "str"),

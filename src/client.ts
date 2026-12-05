@@ -5187,9 +5187,12 @@ export class KaguraClient {
    * Read a context's `store_turns` setting (memory-cloud v0.193.0+, #3091):
    * REST `GET /api/v1/contexts/{id}/store-turns`, read access to the
    * context. Returns whether it is on and in effect (`send`), the retention
-   * periods, the count of stored turns, whether this caller could turn it
-   * on now (`can_change` / `disabled_reason`) and the notice with its
-   * version ({@link StoreTurns}). For the per-session check of a client that
+   * periods, the count of stored turns and, from memory-cloud v0.194.0,
+   * how many of them the user-fact mark has not judged yet
+   * (`unjudged_count`) and how long such a turn is held past the period
+   * (`unjudged_hold_days`), whether this caller could turn it on now
+   * (`can_change` / `disabled_reason`) and the notice with its version
+   * ({@link StoreTurns}). For the per-session check of a client that
    * sends turns, read `context.store_turns` of {@link getContextInfo} or
    * {@link bootstrap} instead.
    *

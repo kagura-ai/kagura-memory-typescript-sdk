@@ -6,6 +6,19 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `StoreTurns.unjudged_count` and `StoreTurns.unjudged_hold_days`
+  (memory-cloud v0.194.0 or later, memory-cloud#3098, #170): of the stored
+  turns, those the user-fact mark has not judged yet (a daily catch-up
+  judges them later; the count promises no judgement), and the days past
+  the retention period such a turn is kept where the mark runs (`0`:
+  removed at the period). `getStoreTurns` / `setStoreTurns` return them as
+  sent; the model leaves them out when an older server does not send them.
+  `ContextStats.turns_unjudged` is the same count on `getContextInfo`,
+  present only when above 0. The store_turns notice is version `"2"` from
+  v0.194.0: pass on the `notice_version` the server gave, never a fixed one.
+
 ## [0.24.0] - 2026-12-04
 
 Catches up with memory-cloud 0.192.0 – 0.193.0 (the removal of the recall

@@ -45,7 +45,7 @@ const PATH = `/api/v1/contexts/${CTX}/store-turns`;
 const NOTICE =
   "While this setting is on, each finished conversation turn is stored as it is, for 30 days.";
 
-/** A v0.193.0 `StoreTurnsResponse` (models/schemas.py). */
+/** A v0.194.0 `StoreTurnsResponse` (models/schemas.py). */
 const STATUS_OFF = {
   enabled: false,
   send: false,
@@ -58,10 +58,12 @@ const STATUS_OFF = {
   changed_at: null,
   changed_by: null,
   turn_count: 0,
+  unjudged_count: 0,
+  unjudged_hold_days: 7,
   can_change: true,
   disabled_reason: null,
   notice: NOTICE,
-  notice_version: "1",
+  notice_version: "2",
   also_changed: [],
 };
 
@@ -122,7 +124,7 @@ describe("getStoreTurns / setStoreTurns (REST)", () => {
     };
     const client = makeClient(server);
     // The options type is reachable from the package entry point.
-    const turnOn: SetStoreTurnsOptions = { contextId: CTX, enabled: true, ack: "1" };
+    const turnOn: SetStoreTurnsOptions = { contextId: CTX, enabled: true, ack: STATUS_OFF.notice_version };
     const on = await client.setStoreTurns(turnOn);
     expect(on.also_changed).toEqual(["user_facts_lane"]);
     await client.setStoreTurns({ contextId: CTX, turnRetentionDays: null });
@@ -133,7 +135,7 @@ describe("getStoreTurns / setStoreTurns (REST)", () => {
     });
     const puts = server.requests.filter((r) => r.method === "PUT");
     expect(puts.map((r) => r.body)).toEqual([
-      { enabled: true, ack: "1" },
+      { enabled: true, ack: STATUS_OFF.notice_version },
       { turn_retention_days: null },
       { enabled: false, turn_retention_days: 90 },
     ]);
@@ -147,7 +149,7 @@ describe("getStoreTurns / setStoreTurns (REST)", () => {
       "setStoreTurns needs enabled, turnRetentionDays or both",
     );
     await expect(
-      client.setStoreTurns({ contextId: CTX, ack: "1" }),
+      client.setStoreTurns({ contextId: CTX, ack: STATUS_OFF.notice_version }),
     ).rejects.toThrow("needs enabled");
     for (const days of [0, 366, 1.5]) {
       await expect(
@@ -167,7 +169,7 @@ describe("getStoreTurns / setStoreTurns (REST)", () => {
       "Show the notice to the user and send its version as ack.",
       {
         reason: "store_turns_notice_required",
-        notice_version: "1",
+        notice_version: "2",
         notice: NOTICE,
       },
     );
@@ -177,7 +179,7 @@ describe("getStoreTurns / setStoreTurns (REST)", () => {
     expect(err).toBeInstanceOf(KaguraStoreTurnsNoticeError);
     const notice = err as KaguraStoreTurnsNoticeError;
     expect(notice.notice).toBe(NOTICE);
-    expect(notice.noticeVersion).toBe("1");
+    expect(notice.noticeVersion).toBe("2");
     expect(notice.code).toBe("RES-002");
     expect(notice.details.reason).toBe("store_turns_notice_required");
     expect(notice.message).toBe(
@@ -197,7 +199,7 @@ describe("getStoreTurns / setStoreTurns (REST)", () => {
         reason,
       });
       const err = await makeClient(server)
-        .setStoreTurns({ contextId: CTX, enabled: true, ack: "1" })
+        .setStoreTurns({ contextId: CTX, enabled: true, ack: STATUS_OFF.notice_version })
         .catch((e: unknown) => e);
       expect(err).toBeInstanceOf(KaguraError);
       expect(err).not.toBeInstanceOf(KaguraStoreTurnsNoticeError);
@@ -218,7 +220,7 @@ describe("getStoreTurns / setStoreTurns (REST)", () => {
       },
     );
     const err = await makeClient(server)
-      .setStoreTurns({ contextId: CTX, enabled: true, ack: "1" })
+      .setStoreTurns({ contextId: CTX, enabled: true, ack: STATUS_OFF.notice_version })
       .catch((e: unknown) => e);
     expect(err).toBeInstanceOf(KaguraFeatureNotAvailableError);
     expect((err as KaguraFeatureNotAvailableError).gate).toBe("deployment");
@@ -267,7 +269,7 @@ describe("updateContext({ storeTurns, storeTurnsAck }) (MCP)", () => {
     await client.updateContext({
       contextId: CTX,
       storeTurns: true,
-      storeTurnsAck: "1",
+      storeTurnsAck: STATUS_OFF.notice_version,
     });
     expect(server.toolCallArgs(0)).toEqual({ context_id: CTX, summary: "s" });
     expect(server.toolCallArgs(1)).toEqual({
@@ -277,7 +279,7 @@ describe("updateContext({ storeTurns, storeTurnsAck }) (MCP)", () => {
     expect(server.toolCallArgs(2)).toEqual({
       context_id: CTX,
       store_turns: true,
-      store_turns_ack: "1",
+      store_turns_ack: STATUS_OFF.notice_version,
     });
   });
 
@@ -285,13 +287,13 @@ describe("updateContext({ storeTurns, storeTurnsAck }) (MCP)", () => {
     const server = new FakeServer();
     const client = makeClient(server);
     await expect(
-      client.updateContext({ contextId: CTX, storeTurnsAck: "1" }),
+      client.updateContext({ contextId: CTX, storeTurnsAck: STATUS_OFF.notice_version }),
     ).rejects.toThrow("storeTurnsAck is sent together with storeTurns: true");
     await expect(
       client.updateContext({
         contextId: CTX,
         storeTurns: false,
-        storeTurnsAck: "1",
+        storeTurnsAck: STATUS_OFF.notice_version,
       }),
     ).rejects.toThrow("storeTurnsAck");
     expect(server.requests).toEqual([]);
@@ -301,10 +303,10 @@ describe("updateContext({ storeTurns, storeTurnsAck }) (MCP)", () => {
     const server = new FakeServer();
     const reply: StoreTurnsNoticeReply = {
       status: "notice",
-      notice_version: "1",
+      notice_version: "2",
       notice: NOTICE,
       message:
-        'Nothing changed. Show the notice to the user. When they agree, call update_context again with store_turns=true and store_turns_ack="1".',
+        'Nothing changed. Show the notice to the user. When they agree, call update_context again with store_turns=true and store_turns_ack="2".',
     };
     server.toolResults.update_context = reply;
     const result = await makeClient(server).updateContext({
@@ -327,7 +329,7 @@ describe("updateContext({ storeTurns, storeTurnsAck }) (MCP)", () => {
     const result = await makeClient(server).updateContext({
       contextId: CTX,
       storeTurns: true,
-      storeTurnsAck: "1",
+      storeTurnsAck: STATUS_OFF.notice_version,
     });
     expect(result.store_turns).toEqual(BLOCK_ON);
     expect(result.also_changed).toEqual(["user_facts_lane"]);

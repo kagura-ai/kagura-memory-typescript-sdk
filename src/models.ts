@@ -430,6 +430,22 @@ export interface StoreTurns {
   changed_by?: string | null;
   /** Live stored turns in the context. */
   turn_count: number;
+  /**
+   * Of {@link turn_count}, the stored turns the user-fact mark has not
+   * judged yet (memory-cloud v0.194.0+, #3098): refused by the mark's daily
+   * cap, or its call got no answer. A daily catch-up job judges them later;
+   * the count says they are waiting, not that each one will be judged.
+   * Absent from a server before v0.194.0.
+   */
+  unjudged_count?: number | null;
+  /**
+   * The deployment's `TURN_UNJUDGED_HOLD_DAYS` (memory-cloud v0.194.0+,
+   * #3098; default 7): days past the retention period that a turn not
+   * judged yet is kept, where the mark runs for the context, so that the
+   * catch-up can still judge it. `0` means such a turn is removed at the
+   * period. Absent from a server before v0.194.0.
+   */
+  unjudged_hold_days?: number | null;
   /** Whether this caller could turn it on now (read without locks; the `PUT` decides again). */
   can_change: boolean;
   /**
@@ -440,7 +456,11 @@ export interface StoreTurns {
   disabled_reason?: string | null;
   /** The notice to show the person before turning it on. */
   notice: string;
-  /** The version to send back as `ack` once they agree. */
+  /**
+   * The notice's version, a plain string (memory-cloud v0.193.0 sent `"1"`,
+   * v0.194.0 `"2"`; it changes whenever the notice text does). Pass on the
+   * version the server gave, never a fixed one.
+   */
   notice_version: string;
   /**
    * Other settings the `PUT` changed: `["user_facts_lane"]` when turning
@@ -483,6 +503,12 @@ export interface ContextStats {
    * #3091; included in `total_memories`). Present only when there are any.
    */
   turn_memories?: number;
+  /**
+   * Of {@link turn_memories}, the stored turns the user-fact mark has not
+   * judged yet (memory-cloud v0.194.0+, #3098). Present only when above 0;
+   * the count does not promise a judgement.
+   */
+  turns_unjudged?: number;
   details?: Record<string, unknown> | null;
 }
 
