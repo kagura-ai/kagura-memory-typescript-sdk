@@ -7,16 +7,25 @@ when this was written;
 [#175](https://github.com/kagura-ai/kagura-memory-typescript-sdk/issues/175)).
 
 Per-surface floor: **0.200.0** `RecallOptions.semanticWeight` /
-`bm25Weight`, `RecallResponse.hybrid_weights`, `ServerFeatures.user_fact_mark`
+`bm25Weight`, `recall --semantic-weight` / `--bm25-weight`,
+`RecallResponse.hybrid_weights`, `ServerFeatures.user_fact_mark`
 / `store_turns` / `content_chunks`.
 
 | Server | Change | This SDK |
 |---|---|---|
-| 0.200.0 | MCP `recall` takes `semantic_weight` / `bm25_weight` (both or neither, 0–1, sum 1 within 1e-6, hybrid only; `invalid_argument` otherwise) and answers `hybrid_weights` when given ([memory-cloud#3149](https://github.com/kagura-ai/memory-cloud/issues/3149)) | `RecallOptions.semanticWeight` / `bm25Weight`, checked before any request; `RecallHybridWeights` |
+| 0.200.0 | MCP `recall` takes `semantic_weight` / `bm25_weight` (both or neither, 0–1, sum 1 within 1e-6, hybrid only; `invalid_argument` otherwise) and answers `hybrid_weights` when given ([memory-cloud#3149](https://github.com/kagura-ai/memory-cloud/issues/3149)) | `RecallOptions.semanticWeight` / `bm25Weight`, checked before any request; `RecallHybridWeights`; `recall --semantic-weight` / `--bm25-weight` (below) |
 | 0.200.0 | REST `POST /api/v1/memory/recall`, `POST /api/v1/share/recall`, `POST /api/v1/public/{context_id}/search` and public MCP `recall` take the same weights (REST: `422 VAL-001`) ([memory-cloud#3149](https://github.com/kagura-ai/memory-cloud/issues/3149)) | not wrapped |
 | 0.200.0 | `/api/v1/system/info` adds `features.user_fact_mark`, `features.store_turns`, `features.content_chunks` ([memory-cloud#3147](https://github.com/kagura-ai/memory-cloud/issues/3147)) | `ServerFeatures` (default `false`) |
 | 0.200.0 | `get_usage` `turn_memories` is present when the deployment stores turns for the workspace's plan or the workspace holds turns ([memory-cloud#3147](https://github.com/kagura-ai/memory-cloud/issues/3147)) | pass through (documented on `UsageInfo.turn_memories`) |
 | 0.200.0 | the plan tier rows serve `turn_memory_limit` / `turns_per_day` ([memory-cloud#3147](https://github.com/kagura-ai/memory-cloud/issues/3147)) | not wrapped |
+
+`kagura-memory recall --semantic-weight W --bm25-weight W` follows the Python
+CLI (python-sdk #367): each a float from 0 to 1 (exit 2 otherwise), the pair
+checked locally as the client checks it (exit 2, in the Python CLI's words),
+sent only when given and never dropped by the shape-flag retry. A server from
+0.82.0 to 0.199.x that lists them in `unknown_arguments` gets a `note:` naming
+the 0.200.0 floor on stderr, as does a refused shape-flag retry that still
+sent them.
 
 ## 0.25.0
 

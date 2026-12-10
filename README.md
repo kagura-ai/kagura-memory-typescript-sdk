@@ -183,6 +183,7 @@ npx kagura-memory recall "dependency injection" --no-rerank   # skip reranking; 
 npx kagura-memory recall "project context" --verbosity full   # uncut summaries + tags; compact is the server default (v0.108.0+)
 npx kagura-memory recall "deploy runbook" --full 1 --max-chars 40000   # content on the top hit only (v0.114.0+); reply budget (v0.82.0+)
 npx kagura-memory recall "which day the team meets" --order date   # oldest first, each hit dated (v0.182.0+)
+npx kagura-memory recall "ABC-1234 waterproof" --semantic-weight 0.4 --bm25-weight 0.6   # hybrid weights for this call only (v0.200.0+)
 # A server that refuses one of --verbosity/--full/--max-chars (invalid_argument) gets one
 # retry without the ones it names (every one it sent when it names none), with a note on stderr.
 npx kagura-memory remember -s "FastAPI DI" --content "Use Depends()" --tags "python,fastapi"

@@ -37,7 +37,7 @@ The audit test also checks that no registered command escapes this comparison.
 | `guardrails digest` | option text, metavar, default wording, or switch grouping: `--profile TEXT`. |
 | `ingest` | Python's optional URL/local-file ingest command is not implemented in this SDK; it is absent from the root list. |
 | `list` | option text, metavar, default wording, or switch grouping: `--order-by [updated_at\|created_at\|importance\|observed_at\|event_start]`, `--order-by [updated_at\|created_at\|importance\|observed_at]`. |
-| `recall` | Usage/description wording; option text, metavar, default wording, or switch grouping: `--order [relevance\|date]` (memory-cloud#3004), `-k INTEGER`, `--rerank`, `--no-rerank`, `--rerank / --no-rerank`. |
+| `recall` | Usage/description wording; option text, metavar, default wording, or switch grouping: `--order [relevance\|date]` (memory-cloud#3004), `--semantic-weight FLOAT RANGE` / `--bm25-weight FLOAT RANGE` (memory-cloud#3149), `-k INTEGER`, `--rerank`, `--no-rerank`, `--rerank / --no-rerank`. |
 | `remember` | option text, metavar, default wording, or switch grouping: `-t, --type TEXT`, `-i, --importance FLOAT`. |
 | `resource events` | Usage/description wording; option text, metavar, default wording, or switch grouping: `-l, --limit INTEGER RANGE`, `--op [upsert\|delete]`, `-V, --version INTEGER`, `--since TEXT`. |
 | `resource indexer-status` | Usage/description wording. |
@@ -110,6 +110,11 @@ option (exit 2), where the Python CLI 0.44.0 sends `llm_selector_enabled`.
 Python CLI's option of the same name, also newer than the oracle; its help
 text, the description sentence about it and the `--order date` example are
 fixed in the exception fixture.
+
+`recall --semantic-weight` / `--bm25-weight` (memory-cloud v0.200.0, #175)
+are the Python CLI's options of the same names (python-sdk #367), newer than
+the oracle; their help text, the description paragraph about them and the
+example are fixed in the exception fixture.
 
 In particular, setup describes the Node integration actually installed:
 Python's hooks, slash commands and Python-process entry forms are not promised.

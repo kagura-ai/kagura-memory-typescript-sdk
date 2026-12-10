@@ -601,3 +601,87 @@ describe("kagura-memory recall --order (memory-cloud v0.182.0, #3004)", () => {
     expect(h.err.join("\n")).not.toContain("note:");
   });
 });
+
+describe("kagura-memory recall --semantic-weight / --bm25-weight (memory-cloud v0.200.0, #3149)", () => {
+  const WEIGHTS = ["--semantic-weight", "0.4", "--bm25-weight", "0.6"];
+  /** An `invalid_argument` refusal listing `unknown`, or listing nothing. */
+  function refusal(unknown: string[] | undefined): Record<string, unknown> {
+    const { unknown_arguments: _listed, ...rest } = REPLIES.REFUSE_113;
+    return unknown === undefined ? rest : { ...rest, unknown_arguments: unknown };
+  }
+
+  it("sends neither by default", async () => {
+    const h = harness();
+    expect(await runCli(["recall", "q"], h.deps)).toBe(0);
+    expect(sentCalls(h.server)).toEqual([{ query: "q", k: 5, context_id: CTX }]);
+  });
+
+  it("sends both when given and prints the reply's hybrid_weights", async () => {
+    const hybrid = { semantic_weight: 0.4, bm25_weight: 0.6, fusion: "weighted" };
+    const h = harness([{ status: "success", results: [], count: 0, hybrid_weights: hybrid }]);
+    expect(await runCli(["recall", "q", ...WEIGHTS], h.deps)).toBe(0);
+    expect(sentCalls(h.server)).toEqual([
+      { query: "q", k: 5, context_id: CTX, semantic_weight: 0.4, bm25_weight: 0.6 },
+    ]);
+    expect(JSON.parse(h.out.join("\n")).hybrid_weights).toEqual(hybrid);
+  });
+
+  // The Python CLI's stderr for each, from python-sdk #367 (click 8.3.3).
+  it.each([
+    [
+      ["--semantic-weight", "0.4"],
+      "Error: --semantic-weight/--bm25-weight: semantic_weight and bm25_weight go together: pass both or neither",
+    ],
+    [
+      ["--bm25-weight", "0.6"],
+      "Error: --semantic-weight/--bm25-weight: semantic_weight and bm25_weight go together: pass both or neither",
+    ],
+    [
+      ["--semantic-weight", "0", "--bm25-weight", "0.5"],
+      "Error: --semantic-weight/--bm25-weight: semantic_weight and bm25_weight must sum to 1, got 0.0 + 0.5 = 0.5",
+    ],
+    [
+      ["--semantic-weight", "1.5", "--bm25-weight", "0"],
+      "Error: Invalid value for '--semantic-weight': 1.5 is not in the range 0.0<=x<=1.0.",
+    ],
+  ])("refuses %j as a usage error, before anything is sent", async (flags, line) => {
+    const h = harness();
+    expect(await runCli(["recall", "q", ...flags], h.deps)).toBe(2);
+    expect(sentCalls(h.server)).toEqual([]);
+    expect(h.err.join("\n").split("\n").at(-1)).toBe(line);
+  });
+
+  it("names the floor when an older server lists the weights, without a retry", async () => {
+    const h = harness([refusal(["semantic_weight", "bm25_weight"])]);
+    expect(await runCli(["recall", "q", ...WEIGHTS], h.deps)).toBe(1);
+    expect(sentCalls(h.server)).toHaveLength(1);
+    expect(h.err).toContain("note: --semantic-weight/--bm25-weight need memory-cloud 0.200.0+.");
+  });
+
+  it("gives no weights note for a refusal of something else", async () => {
+    const h = harness([refusal(["order"])]);
+    expect(await runCli(["recall", "q", ...WEIGHTS], h.deps)).toBe(1);
+    expect(h.err.join("\n")).not.toContain("0.200.0");
+  });
+
+  it("gives the note after a refused retry that still sent the weights", async () => {
+    const h = harness([refusal(undefined), refusal(undefined)]);
+    expect(await runCli(["recall", "q", "--full", "0", ...WEIGHTS], h.deps)).toBe(1);
+    const [first, second] = sentCalls(h.server);
+    expect(first).toMatchObject({ full: 0, semantic_weight: 0.4 });
+    expect(second).not.toHaveProperty("full");
+    expect(second).toMatchObject({ semantic_weight: 0.4, bm25_weight: 0.6 });
+    const stderr = h.err.join("\n");
+    expect(stderr).toContain("note: --semantic-weight/--bm25-weight need memory-cloud 0.200.0+.");
+    expect(stderr).not.toContain("--order needs");
+  });
+
+  it("names --order's floor after a refused retry that still sent it", async () => {
+    const h = harness([refusal(undefined), refusal(undefined)]);
+    expect(await runCli(["recall", "q", "--full", "0", "--order", "date"], h.deps)).toBe(1);
+    expect(sentCalls(h.server)).toHaveLength(2);
+    const stderr = h.err.join("\n");
+    expect(stderr).toContain("note: --order needs memory-cloud 0.182.0+.");
+    expect(stderr).not.toContain("0.200.0");
+  });
+});

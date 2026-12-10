@@ -1695,23 +1695,29 @@ const HYBRID_WEIGHT_SUM_TOLERANCE = 1e-6;
  * one), the two summing to 1 within 1e-6, and no `searchMode` but
  * `"hybrid"`.
  *
+ * @param names How the messages name the options: `"wire"` (snake_case)
+ *   for the CLI, whose `Error:` lines are the Python CLI's.
  * @returns The two weights to send, or `undefined` when neither is set.
+ * @internal Not exported from the package entry point.
  * @throws Error in the Python SDK's words, naming the rule the weights break.
  */
-function validateHybridWeights(
+export function validateHybridWeights(
   semanticWeight: unknown,
   bm25Weight: unknown,
   searchMode: unknown,
+  names: ArgNames = "options",
 ): { semanticWeight: number; bm25Weight: number } | undefined {
+  const semanticName = argName(names, "semanticWeight");
+  const bm25Name = argName(names, "bm25Weight");
   const semanticSet = isSet(semanticWeight);
   const bm25Set = isSet(bm25Weight);
   if (!semanticSet && !bm25Set) return undefined;
   if (!semanticSet || !bm25Set) {
-    throw new Error("semanticWeight and bm25Weight go together: pass both or neither");
+    throw new Error(`${semanticName} and ${bm25Name} go together: pass both or neither`);
   }
   for (const [name, value] of [
-    ["semanticWeight", semanticWeight],
-    ["bm25Weight", bm25Weight],
+    [semanticName, semanticWeight],
+    [bm25Name, bm25Weight],
   ] as const) {
     if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > 1) {
       throw new Error(`${name} must be a number from 0 to 1, got ${pyRepr(value)}`);
@@ -1720,12 +1726,16 @@ function validateHybridWeights(
   const semantic = semanticWeight as number;
   const bm25 = bm25Weight as number;
   if (Math.abs(semantic + bm25 - 1) > HYBRID_WEIGHT_SUM_TOLERANCE) {
-    throw new Error(`semanticWeight and bm25Weight must sum to 1, got ${semantic} + ${bm25} = ${semantic + bm25}`);
+    // The CLI's weights are click floats, which Python prints as `0.0`.
+    const show = names === "wire" ? pyFloatRepr : String;
+    throw new Error(
+      `${semanticName} and ${bm25Name} must sum to 1, got ${show(semantic)} + ${show(bm25)} = ${show(semantic + bm25)}`,
+    );
   }
   // recall sends no search_mode for an empty one, as for undefined.
   if (searchMode && searchMode !== "hybrid") {
     throw new Error(
-      `semanticWeight and bm25Weight need searchMode 'hybrid', got ${pyRepr(searchMode)}`,
+      `${semanticName} and ${bm25Name} need ${argName(names, "searchMode")} 'hybrid', got ${pyRepr(searchMode)}`,
     );
   }
   return { semanticWeight: semantic, bm25Weight: bm25 };

@@ -31,6 +31,14 @@ deployment feature flags, the turn pool's presence rule) (#175).
   can store conversation turns at all (the switch, the turn retention job
   and the mark); the vector store keeps content chunk vectors. Read
   `false` when an older server leaves them out.
+- `kagura-memory recall --semantic-weight W --bm25-weight W` (memory-cloud
+  v0.200.0 or later, #175), the Python CLI's flags (python-sdk #367): floats
+  from 0 to 1, checked as a pair before any request (a usage error, exit 2,
+  in the Python CLI's words), sent only when given and never retried
+  without. A server that lists them as unknown arguments, or refuses the
+  shape-flag retry that still sent them, gets
+  `note: --semantic-weight/--bm25-weight need memory-cloud 0.200.0+.` on
+  stderr.
 
 ### Changed
 
@@ -40,6 +48,12 @@ deployment feature flags, the turn pool's presence rule) (#175).
   the user-fact mark on and, where the mark is plan-gated, a plan that has
   it) or the workspace holds turns; before v0.200.0 the switch alone
   decided.
+
+### Fixed
+
+- `kagura-memory recall` prints `note: --order needs memory-cloud 0.182.0+.`
+  when the shape-flag retry that still sent `--order` is refused
+  (`invalid_argument`), as the Python CLI does (#175).
 
 ## [0.25.0] - 2026-12-05
 
