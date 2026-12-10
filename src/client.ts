@@ -1685,16 +1685,6 @@ const SLEEP_REPORT_ENVELOPE_KEYS = [
   "note",
 ] as const;
 
-/**
- * Refuse a `tags` list the server would refuse on a write, before any
- * request: more than 50 tags, or a tag longer than 100 characters. Measured
- * as the server measures it, and as Python's `_validate_memory_tags` does:
- * the list as given (no trimming or deduplication) and each tag's length
- * in code points. `updateMemory`'s `addTags` takes the same caps
- * (memory-cloud v0.140.0, #2585); `name` is the option the message names.
- *
- * @throws Error in the Python SDK's words.
- */
 /** How far the two hybrid weights may sum from 1 (memory-cloud#3149). */
 const HYBRID_WEIGHT_SUM_TOLERANCE = 1e-6;
 
@@ -1706,7 +1696,7 @@ const HYBRID_WEIGHT_SUM_TOLERANCE = 1e-6;
  * `"hybrid"`.
  *
  * @returns The two weights to send, or `undefined` when neither is set.
- * @throws Error naming the rule the weights break.
+ * @throws Error in the Python SDK's words, naming the rule the weights break.
  */
 function validateHybridWeights(
   semanticWeight: unknown,
@@ -1717,30 +1707,40 @@ function validateHybridWeights(
   const bm25Set = isSet(bm25Weight);
   if (!semanticSet && !bm25Set) return undefined;
   if (!semanticSet || !bm25Set) {
-    throw new Error("semanticWeight and bm25Weight must be given together (both or neither)");
+    throw new Error("semanticWeight and bm25Weight go together: pass both or neither");
   }
   for (const [name, value] of [
     ["semanticWeight", semanticWeight],
     ["bm25Weight", bm25Weight],
   ] as const) {
     if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > 1) {
-      throw new Error(`${name} must be a number between 0 and 1, got ${pyRepr(value)}`);
+      throw new Error(`${name} must be a number from 0 to 1, got ${pyRepr(value)}`);
     }
   }
   const semantic = semanticWeight as number;
   const bm25 = bm25Weight as number;
   if (Math.abs(semantic + bm25 - 1) > HYBRID_WEIGHT_SUM_TOLERANCE) {
-    throw new Error(`semanticWeight and bm25Weight must sum to 1, got ${semantic} + ${bm25}`);
+    throw new Error(`semanticWeight and bm25Weight must sum to 1, got ${semantic} + ${bm25} = ${semantic + bm25}`);
   }
   // recall sends no search_mode for an empty one, as for undefined.
   if (searchMode && searchMode !== "hybrid") {
     throw new Error(
-      `semanticWeight / bm25Weight apply to a hybrid search only; searchMode is ${pyRepr(searchMode)}`,
+      `semanticWeight and bm25Weight need searchMode 'hybrid', got ${pyRepr(searchMode)}`,
     );
   }
   return { semanticWeight: semantic, bm25Weight: bm25 };
 }
 
+/**
+ * Refuse a `tags` list the server would refuse on a write, before any
+ * request: more than 50 tags, or a tag longer than 100 characters. Measured
+ * as the server measures it, and as Python's `_validate_memory_tags` does:
+ * the list as given (no trimming or deduplication) and each tag's length
+ * in code points. `updateMemory`'s `addTags` takes the same caps
+ * (memory-cloud v0.140.0, #2585); `name` is the option the message names.
+ *
+ * @throws Error in the Python SDK's words.
+ */
 function validateMemoryTags(tags: readonly unknown[] | null | undefined, name = "tags"): void {
   if (!Array.isArray(tags)) return;
   if (tags.length > MEMORY_TAGS_MAX_COUNT) {

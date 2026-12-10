@@ -115,33 +115,36 @@ describe("recall semanticWeight / bm25Weight (v0.200.0)", () => {
   });
 
   it.each([
-    [{ semanticWeight: 0.5 }, /both or neither/],
-    [{ bm25Weight: 0.5 }, /both or neither/],
+    [{ semanticWeight: 0.5 }, /^semanticWeight and bm25Weight go together: pass both or neither$/],
+    [{ bm25Weight: 0.5 }, /^semanticWeight and bm25Weight go together: pass both or neither$/],
     [
       { semanticWeight: 1.5, bm25Weight: -0.5 },
-      /semanticWeight must be a number between 0 and 1, got 1\.5/,
+      /semanticWeight must be a number from 0 to 1, got 1\.5/,
     ],
     [
       { semanticWeight: 0.5, bm25Weight: -0.0001 },
-      /bm25Weight must be a number between 0 and 1/,
+      /bm25Weight must be a number from 0 to 1/,
     ],
     [
       { semanticWeight: Number.NaN, bm25Weight: 0.5 },
-      /semanticWeight must be a number between 0 and 1/,
+      /semanticWeight must be a number from 0 to 1/,
     ],
     [
       { semanticWeight: Number.POSITIVE_INFINITY, bm25Weight: 0 },
-      /semanticWeight must be a number between 0 and 1/,
+      /semanticWeight must be a number from 0 to 1/,
     ],
     [
       { semanticWeight: true, bm25Weight: 0 },
-      /semanticWeight must be a number between 0 and 1, got True/,
+      /semanticWeight must be a number from 0 to 1, got True/,
     ],
     [
       { semanticWeight: "0.5", bm25Weight: 0.5 },
-      /semanticWeight must be a number between 0 and 1, got '0\.5'/,
+      /semanticWeight must be a number from 0 to 1, got '0\.5'/,
     ],
-    [{ semanticWeight: 0.5, bm25Weight: 0.6 }, /must sum to 1/],
+    [
+      { semanticWeight: 0.5, bm25Weight: 0.6 },
+      /^semanticWeight and bm25Weight must sum to 1, got 0\.5 \+ 0\.6 = 1\.1$/,
+    ],
     [{ semanticWeight: 0.5, bm25Weight: 0.49999 }, /must sum to 1/],
   ])("throws before any request on %o", async (weights, message) => {
     const server = new FakeServer();
@@ -167,7 +170,7 @@ describe("recall semanticWeight / bm25Weight (v0.200.0)", () => {
         })
         .catch((e: unknown) => e);
       expect((err as Error).message).toMatch(
-        /hybrid search only; searchMode is '/,
+        /^semanticWeight and bm25Weight need searchMode 'hybrid', got '/,
       );
       expect(server.requests).toEqual([]);
     },
