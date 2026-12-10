@@ -1808,15 +1808,6 @@ export interface RecallResult {
 }
 
 /**
- * Response from `recall`. Optional keys are absent when they do not apply.
- *
- * Over `maxChars` the server takes `content` off the lowest-ranked rows
- * first (`full_applied` then counts the rows that kept it), then
- * `context_summary` off every row (`context_summary_omitted: true`), then
- * drops the lowest-ranked rows (`truncated: true`; `count` is the rows
- * returned).
- */
-/**
  * `RecallResponse.hybrid_weights` (memory-cloud v0.200.0+,
  * memory-cloud#3149): the weights a recall with `semanticWeight` /
  * `bm25Weight` fused its semantic and keyword halves with, for that call
@@ -1830,6 +1821,15 @@ export interface RecallHybridWeights {
   [key: string]: unknown;
 }
 
+/**
+ * Response from `recall`. Optional keys are absent when they do not apply.
+ *
+ * Over `maxChars` the server takes `content` off the lowest-ranked rows
+ * first (`full_applied` then counts the rows that kept it), then
+ * `context_summary` off every row (`context_summary_omitted: true`), then
+ * drops the lowest-ranked rows (`truncated: true`; `count` is the rows
+ * returned).
+ */
 export interface RecallResponse {
   confidence?: RecallConfidence;
   status: string;
