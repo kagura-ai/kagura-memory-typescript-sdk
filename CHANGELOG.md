@@ -6,6 +6,41 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+Follows memory-cloud 0.200.0 (per-request hybrid weights on `recall`, three
+deployment feature flags, the turn pool's presence rule) (#175).
+
+### Added
+
+- `RecallOptions.semanticWeight` and `RecallOptions.bm25Weight`
+  (memory-cloud v0.200.0 or later, memory-cloud#3149, #175): weight the
+  semantic and keyword halves of a hybrid `recall` for that call only. The
+  server fuses them by weighted fusion with these weights whatever fusion
+  the context's search config or the deployment sets, and never writes the
+  context's config. Checked before any request as the server checks them:
+  both or neither, each a finite number from 0 to 1, summing to 1 within
+  1e-6, and `searchMode` omitted or `"hybrid"`; anything else throws
+  `Error`. Sent as `semantic_weight` / `bm25_weight` only when set, so a
+  call without them is unchanged. `RecallResponse.hybrid_weights`
+  (`RecallHybridWeights`: `semantic_weight`, `bm25_weight`, `fusion`
+  `"weighted"`) is present when the call passed them, also beside
+  `degraded: true`. A server from v0.82.0 that predates them refuses them
+  (`KaguraError`, `invalid_argument`).
+- `ServerFeatures.user_fact_mark`, `ServerFeatures.store_turns` and
+  `ServerFeatures.content_chunks` (memory-cloud v0.200.0 or later,
+  memory-cloud#3147, #175): the user-fact mark runs on this deployment; it
+  can store conversation turns at all (the switch, the turn retention job
+  and the mark); the vector store keeps content chunk vectors. Read
+  `false` when an older server leaves them out.
+
+### Changed
+
+- Docs (memory-cloud v0.200.0, memory-cloud#3147, #175):
+  `UsageInfo.turn_memories` from `getUsage` is present when the deployment
+  stores turns for the workspace's plan (the switch, the retention job and
+  the user-fact mark on and, where the mark is plan-gated, a plan that has
+  it) or the workspace holds turns; before v0.200.0 the switch alone
+  decided.
+
 ## [0.25.0] - 2026-12-05
 
 Catches up with memory-cloud 0.194.0 – 0.196.0 (the unjudged stored turns,

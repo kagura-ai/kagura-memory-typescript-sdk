@@ -1,5 +1,23 @@
 # SDK ↔ memory-cloud Compatibility
 
+## Unreleased
+
+**Min memory-cloud:** 0.75.0 — follows memory-cloud **0.200.0** (unreleased
+when this was written;
+[#175](https://github.com/kagura-ai/kagura-memory-typescript-sdk/issues/175)).
+
+Per-surface floor: **0.200.0** `RecallOptions.semanticWeight` /
+`bm25Weight`, `RecallResponse.hybrid_weights`, `ServerFeatures.user_fact_mark`
+/ `store_turns` / `content_chunks`.
+
+| Server | Change | This SDK |
+|---|---|---|
+| 0.200.0 | MCP `recall` takes `semantic_weight` / `bm25_weight` (both or neither, 0–1, sum 1 within 1e-6, hybrid only; `invalid_argument` otherwise) and answers `hybrid_weights` when given ([memory-cloud#3149](https://github.com/kagura-ai/memory-cloud/issues/3149)) | `RecallOptions.semanticWeight` / `bm25Weight`, checked before any request; `RecallHybridWeights` |
+| 0.200.0 | REST `POST /api/v1/memory/recall`, `POST /api/v1/share/recall`, `POST /api/v1/public/{context_id}/search` and public MCP `recall` take the same weights (REST: `422 VAL-001`) ([memory-cloud#3149](https://github.com/kagura-ai/memory-cloud/issues/3149)) | not wrapped |
+| 0.200.0 | `/api/v1/system/info` adds `features.user_fact_mark`, `features.store_turns`, `features.content_chunks` ([memory-cloud#3147](https://github.com/kagura-ai/memory-cloud/issues/3147)) | `ServerFeatures` (default `false`) |
+| 0.200.0 | `get_usage` `turn_memories` is present when the deployment stores turns for the workspace's plan or the workspace holds turns ([memory-cloud#3147](https://github.com/kagura-ai/memory-cloud/issues/3147)) | pass through (documented on `UsageInfo.turn_memories`) |
+| 0.200.0 | the plan tier rows serve `turn_memory_limit` / `turns_per_day` ([memory-cloud#3147](https://github.com/kagura-ai/memory-cloud/issues/3147)) | not wrapped |
+
 ## 0.25.0
 
 **Min memory-cloud:** 0.75.0 — checked against memory-cloud up to **0.196.0** (parity target: the Python SDK and CLI 0.44.0, checked up to 0.142.0; the new surface follows memory-cloud's own contract at 0.196.0).
