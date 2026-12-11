@@ -743,6 +743,10 @@ const SERVER_FEATURES: Model = {
     optional("content_chunks_require_plan", "bool", false),
     optional("llm_selector_require_plan", "bool", false),
     optional("user_fact_mark_require_plan", "bool", false),
+    // memory-cloud v0.200.0 (memory-cloud#3147).
+    optional("user_fact_mark", "bool", false),
+    optional("store_turns", "bool", false),
+    optional("content_chunks", "bool", false),
   ],
 };
 

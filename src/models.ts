@@ -93,6 +93,28 @@ export interface ServerFeatures {
    * @default false
    */
   user_fact_mark_require_plan?: boolean;
+  /**
+   * The user-fact mark runs on this deployment (`USER_FACT_MARK_MODE=llm`
+   * on the Qdrant store; memory-cloud v0.200.0+, memory-cloud#3147). A
+   * context's {@link SearchConfig.user_fact_mark_state} still says whether
+   * it runs there. Absent on an older server. @default false
+   */
+  user_fact_mark?: boolean;
+  /**
+   * This deployment can store conversation turns at all: the
+   * `STORE_TURNS_ENABLED` switch, the turn retention job and the
+   * user-fact mark all on (memory-cloud v0.200.0+, memory-cloud#3147). A
+   * plan that lacks the mark where it is plan-gated still stores none.
+   * Absent on an older server. @default false
+   */
+  store_turns?: boolean;
+  /**
+   * The vector store keeps content chunk vectors (Qdrant; the embedded
+   * LanceDB store does not; memory-cloud v0.200.0+, memory-cloud#3147).
+   * {@link content_chunks_require_plan} says whether a plan gates them.
+   * Absent on an older server. @default false
+   */
+  content_chunks?: boolean;
   [key: string]: boolean | undefined;
 }
 
@@ -197,9 +219,14 @@ export interface UsageInfo {
   /**
    * The workspace's pool of stored conversation turns (memory-cloud
    * v0.193.0+, #3091): live stored turns against the plan's
-   * `turn_memory_limit`. Present only where the deployment stores turns or
-   * the workspace holds some; absent on older servers. Stored turns never
-   * count in {@link memories}.
+   * `turn_memory_limit`. Present only when the deployment stores turns for
+   * the workspace's plan or the workspace holds some; absent on older
+   * servers. From memory-cloud v0.200.0 (memory-cloud#3147) "stores turns"
+   * means the `STORE_TURNS_ENABLED` switch, the turn retention job and the
+   * user-fact mark all on and, where the mark is plan-gated, a plan that
+   * has the mark ({@link ServerFeatures.store_turns} is the deployment half);
+   * before, the switch alone decided. Stored turns never count in
+   * {@link memories}.
    */
   turn_memories?: UsageQuota;
 }
@@ -1781,6 +1808,20 @@ export interface RecallResult {
 }
 
 /**
+ * `RecallResponse.hybrid_weights` (memory-cloud v0.200.0+,
+ * memory-cloud#3149): the weights a recall with `semanticWeight` /
+ * `bm25Weight` fused its semantic and keyword halves with, for that call
+ * only.
+ */
+export interface RecallHybridWeights {
+  semantic_weight: number;
+  bm25_weight: number;
+  /** `"weighted"`, whatever fusion the context's search config sets. Typed `string`, so a newer value passes. */
+  fusion: string;
+  [key: string]: unknown;
+}
+
+/**
  * Response from `recall`. Optional keys are absent when they do not apply.
  *
  * Over `maxChars` the server takes `content` off the lowest-ranked rows
@@ -1849,6 +1890,14 @@ export interface RecallResponse {
   /** `true` when the semantic half was unavailable and the results are keyword-only (v0.66.0+). */
   degraded?: boolean;
   degraded_reason?: string | null;
+  /**
+   * The per-request weights the search fused with (memory-cloud v0.200.0+,
+   * memory-cloud#3149): present only when the call passed
+   * `semanticWeight` / `bm25Weight`, absent otherwise and on an older
+   * server. Still present beside `degraded: true` when the semantic half
+   * failed and the rows are keyword-only.
+   */
+  hybrid_weights?: RecallHybridWeights;
   context_id?: string | null;
   context_name?: string | null;
   context_display_name?: string | null;

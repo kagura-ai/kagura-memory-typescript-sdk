@@ -20,6 +20,7 @@ import {
   type RememberOptions,
   type SourceType,
   type UpdateMemoryOptions,
+  validateHybridWeights,
 } from "../../client.js";
 import { excMessage, KaguraError } from "../../errors.js";
 import type {
@@ -37,6 +38,7 @@ import { examples, requireArg, requireOption, rejectExtraArgs, type Command } fr
 import { formatJson } from "../output.js";
 import {
   CliError,
+  CliUsageError,
   buildDetails,
   pairedFlag,
   parseChoice,
@@ -281,6 +283,28 @@ const ORDER: FlagSpec = {
     "relevance (the server default) or date: the same results oldest first, each " +
     "with date and date_source, superseded rows included (server v0.182.0+).",
 };
+/**
+ * Python CLI `--semantic-weight` / `--bm25-weight` (memory-cloud v0.200.0+,
+ * #3149): `click.FloatRange(0.0, 1.0)`, sent only when given, never retried
+ * without.
+ */
+const SEMANTIC_WEIGHT: FlagSpec = {
+  range: { min: 0, max: 1, rangeLabel: "0.0<=x<=1.0" },
+  name: "semantic-weight",
+  type: "value",
+  metavar: "FLOAT",
+  help:
+    "Hybrid weight of the semantic leg for this call only, with --bm25-weight; " +
+    "the two sum to 1 (server v0.200.0+). The context's search config is unchanged.",
+};
+const BM25_WEIGHT: FlagSpec = {
+  range: { min: 0, max: 1, rangeLabel: "0.0<=x<=1.0" },
+  name: "bm25-weight",
+  type: "value",
+  metavar: "FLOAT",
+  help: "Hybrid weight of the keyword (BM25) leg for this call only; see --semantic-weight.",
+};
+const HYBRID_WEIGHTS_NOTE = "note: --semantic-weight/--bm25-weight need memory-cloud 0.200.0+.";
 const FULL: FlagSpec = {
   range: { min: 0, max: RECALL_FULL_MAX, rangeLabel: `0<=x<=${RECALL_FULL_MAX}`, integer: true, },
   name: "full",
@@ -354,6 +378,25 @@ export function refusedShapeArgs(err: unknown, sent: readonly string[]): string[
 }
 
 /**
+ * Whether `err` is a server refusing the hybrid weights as unknown — the
+ * port of `_refuses_hybrid_weights` (#3149). A server from 0.82.0 before
+ * 0.200.0 answers `invalid_argument` and lists them in
+ * `unknown_arguments`; a refusal without that list may be about anything,
+ * so it does not count.
+ */
+export function refusesHybridWeights(err: unknown): boolean {
+  if ((err as { code?: unknown } | null | undefined)?.code !== "invalid_argument") return false;
+  const listed = unknownArguments(err);
+  return listed !== undefined && (listed.includes("semantic_weight") || listed.includes("bm25_weight"));
+}
+
+/** The recall arguments sent only when given and never retried without. */
+interface RecallUnretried {
+  order: boolean;
+  weights: boolean;
+}
+
+/**
  * `client.recall`, retried once without the shape flags an older server
  * refused — the Python CLI's `recall` `op` (0.43.0, python-sdk #298).
  *
@@ -363,11 +406,17 @@ export function refusedShapeArgs(err: unknown, sent: readonly string[]): string[
  * propagates unchanged, and no other error is retried. `KaguraClient.recall`
  * itself never retries. The refusal is recognized by `KaguraError.code`
  * (#84), never by the message.
+ *
+ * `--order` and the hybrid weights are never retried without. A first
+ * refusal that drops no shape flag and lists the weights gets a `note:`
+ * naming their floor; a refused retry gets the `--order` and weights notes
+ * for whichever of them it still sent, as the Python CLI's `op` does.
  */
 async function recallWithShapeFallback(
   writeError: (line: string) => void,
   call: (shape: RecallShape) => Promise<RecallResponse>,
   shape: RecallShape,
+  unretried: RecallUnretried = { order: false, weights: false },
 ): Promise<RecallResponse> {
   let dropped: (typeof RECALL_SHAPE_ARGS)[number][];
   try {
@@ -379,7 +428,10 @@ async function recallWithShapeFallback(
       e,
       sent.map((arg) => arg.wire),
     );
-    if (refused.length === 0) throw e;
+    if (refused.length === 0) {
+      if (unretried.weights && refusesHybridWeights(e)) writeError(HYBRID_WEIGHTS_NOTE);
+      throw e;
+    }
     dropped = sent.filter((arg) => refused.includes(arg.wire));
   }
   const flags = dropped.map((arg) => arg.flag).join(", ");
@@ -389,7 +441,17 @@ async function recallWithShapeFallback(
   );
   const retry: RecallShape = { ...shape };
   for (const arg of dropped) delete retry[arg.option];
-  return call(retry);
+  try {
+    return await call(retry);
+  } catch (e) {
+    // The note named only shape flags; a second refusal with --order or
+    // the weights still sent may be about them.
+    if ((e as { code?: unknown } | null | undefined)?.code === "invalid_argument") {
+      if (unretried.order) writeError("note: --order needs memory-cloud 0.182.0+.");
+      if (unretried.weights) writeError(HYBRID_WEIGHTS_NOTE);
+    }
+    throw e;
+  }
 }
 
 const recall: Command = {
@@ -406,6 +468,10 @@ const recall: Command = {
     "  server lists as refused (all three it sent when the reply does not list\n" +
     "  them) and says so on stderr. --order is sent only when given and never\n" +
     "  retried without: an older server's refusal is the error.\n\n" +
+    "  --semantic-weight and --bm25-weight go together and sum to 1: this\n" +
+    "  search alone fuses its semantic and keyword legs with these weights\n" +
+    "  (memory-cloud 0.200.0+); the reply then carries hybrid_weights. Like\n" +
+    "  --order they are sent only when given and never retried without.\n\n" +
     examples(
       'recall "FastAPI dependency injection"',
       'recall "OAuth2 implementation" -k 10',
@@ -415,6 +481,7 @@ const recall: Command = {
       'recall "deploy runbook" --full 1 --max-chars 40000',
       'recall "release notes" --full 0',
       'recall "where the team meets" --order date',
+      'recall "ABC-1234 waterproof" --semantic-weight 0.4 --bm25-weight 0.6',
     ),
   spec: {
     flags: [
@@ -443,6 +510,8 @@ const recall: Command = {
       FULL,
       MAX_CHARS,
       ORDER,
+      SEMANTIC_WEIGHT,
+      BM25_WEIGHT,
     ],
   },
   run: async (deps, args) => {
@@ -471,6 +540,14 @@ const recall: Command = {
     }
     const rawOrder = args.values.order;
     const order = rawOrder !== undefined ? parseChoice(ORDER, rawOrder, ORDERS) : undefined;
+    const semanticWeight = optionalRanged(args, SEMANTIC_WEIGHT);
+    const bm25Weight = optionalRanged(args, BM25_WEIGHT);
+    let weights: { semanticWeight: number; bm25Weight: number } | undefined;
+    try {
+      weights = validateHybridWeights(semanticWeight, bm25Weight, undefined, "wire");
+    } catch (e) {
+      throw new CliUsageError(`--semantic-weight/--bm25-weight: ${excMessage(e)}`);
+    }
     return runClientCommand(deps, args.values["context-id"], (client, contextId) =>
       recallWithShapeFallback(
         deps.writeError,
@@ -483,8 +560,11 @@ const recall: Command = {
             ...(trustedOnly ? { filters: { trust_tier: "trusted" } } : {}),
             ...shapeArgs,
             ...(order !== undefined ? { order } : {}),
+            // #3149: the same rule — only when given.
+            ...(weights ?? {}),
           }),
         shape,
+        { order: order !== undefined, weights: weights !== undefined },
       ),
     );
   },

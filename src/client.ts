@@ -480,6 +480,31 @@ export interface RecallOptions {
    */
   filters?: Record<string, unknown>;
   searchMode?: SearchMode;
+  /**
+   * Weight of the semantic half of a hybrid search, for this call only
+   * (memory-cloud v0.200.0+, memory-cloud#3149). Give it together with
+   * {@link RecallOptions.bm25Weight}: both or neither, each a number from 0
+   * to 1, the two summing to 1 (within 1e-6), and `searchMode` omitted or
+   * `"hybrid"`; anything else throws before any request. Sent as
+   * `semantic_weight` only when set.
+   *
+   * With the weights the server fuses the two halves by weighted fusion
+   * with these weights, whatever fusion the context's search config or the
+   * deployment sets, and keeps a context's active query router on the
+   * hybrid lane; the context's config is read, never written (so a
+   * sync-managed context takes them too). Rerank, when on, still runs after
+   * the fusion. The reply then carries `hybrid_weights`
+   * ({@link RecallHybridWeights}). A server from v0.82.0 that predates the
+   * option refuses it (`KaguraError`, `invalid_argument`); an older one
+   * ignores it.
+   */
+  semanticWeight?: number;
+  /**
+   * Weight of the keyword (BM25) half of a hybrid search, for this call
+   * only; see {@link RecallOptions.semanticWeight}. Sent as `bm25_weight`
+   * only when set.
+   */
+  bm25Weight?: number;
   /** Search across multiple contexts (2-20 IDs); contextId not required then. */
   contextIds?: string[];
   /**
@@ -1659,6 +1684,62 @@ const SLEEP_REPORT_ENVELOPE_KEYS = [
   "actions_next_cursor",
   "note",
 ] as const;
+
+/** How far the two hybrid weights may sum from 1 (memory-cloud#3149). */
+const HYBRID_WEIGHT_SUM_TOLERANCE = 1e-6;
+
+/**
+ * Check recall's per-request hybrid weights (memory-cloud v0.200.0+,
+ * memory-cloud#3149) as the server does, before any request: both or
+ * neither, each a finite number from 0 to 1 (a boolean or a string is not
+ * one), the two summing to 1 within 1e-6, and no `searchMode` but
+ * `"hybrid"`.
+ *
+ * @param names How the messages name the options: `"wire"` (snake_case)
+ *   for the CLI, whose `Error:` lines are the Python CLI's.
+ * @returns The two weights to send, or `undefined` when neither is set.
+ * @internal Not exported from the package entry point.
+ * @throws Error in the Python SDK's words, naming the rule the weights break.
+ */
+export function validateHybridWeights(
+  semanticWeight: unknown,
+  bm25Weight: unknown,
+  searchMode: unknown,
+  names: ArgNames = "options",
+): { semanticWeight: number; bm25Weight: number } | undefined {
+  const semanticName = argName(names, "semanticWeight");
+  const bm25Name = argName(names, "bm25Weight");
+  const semanticSet = isSet(semanticWeight);
+  const bm25Set = isSet(bm25Weight);
+  if (!semanticSet && !bm25Set) return undefined;
+  if (!semanticSet || !bm25Set) {
+    throw new Error(`${semanticName} and ${bm25Name} go together: pass both or neither`);
+  }
+  for (const [name, value] of [
+    [semanticName, semanticWeight],
+    [bm25Name, bm25Weight],
+  ] as const) {
+    if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > 1) {
+      throw new Error(`${name} must be a number from 0 to 1, got ${pyRepr(value)}`);
+    }
+  }
+  const semantic = semanticWeight as number;
+  const bm25 = bm25Weight as number;
+  if (Math.abs(semantic + bm25 - 1) > HYBRID_WEIGHT_SUM_TOLERANCE) {
+    // The CLI's weights are click floats, which Python prints as `0.0`.
+    const show = names === "wire" ? pyFloatRepr : String;
+    throw new Error(
+      `${semanticName} and ${bm25Name} must sum to 1, got ${show(semantic)} + ${show(bm25)} = ${show(semantic + bm25)}`,
+    );
+  }
+  // recall sends no search_mode for an empty one, as for undefined.
+  if (searchMode && searchMode !== "hybrid") {
+    throw new Error(
+      `${semanticName} and ${bm25Name} need ${argName(names, "searchMode")} 'hybrid', got ${pyRepr(searchMode)}`,
+    );
+  }
+  return { semanticWeight: semantic, bm25Weight: bm25 };
+}
 
 /**
  * Refuse a `tags` list the server would refuse on a write, before any
@@ -3342,7 +3423,10 @@ export class KaguraClient {
    *   `"compact"` / `"full"`; if `full` (0-100) or `maxChars`
    *   (10,000-100,000) is not an integer in range; or if `observedAfter` /
    *   `observedBefore` / `eventAfter` / `eventBefore` is given beside the
-   *   same key in `filters`. Checked before any request.
+   *   same key in `filters`; or if `semanticWeight` / `bm25Weight` are not
+   *   both given, not numbers from 0 to 1, do not sum to 1 (within 1e-6),
+   *   or come with a `searchMode` other than `"hybrid"`. Checked before
+   *   any request.
    */
   async recall(options: RecallOptions): Promise<RecallResponse> {
     const { query, contextId, contextIds, searchMode } = options;
@@ -3396,6 +3480,11 @@ export class KaguraClient {
         throw new Error(`Invalid searchMode: ${JSON.stringify(searchMode)}`);
       }
       args.search_mode = searchMode;
+    }
+    const weights = validateHybridWeights(options.semanticWeight, options.bm25Weight, searchMode);
+    if (weights) {
+      args.semantic_weight = weights.semanticWeight;
+      args.bm25_weight = weights.bm25Weight;
     }
     if (options.includeExploreHints) {
       args.include_explore_hints = true;
