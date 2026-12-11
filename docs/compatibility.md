@@ -1,5 +1,27 @@
 # SDK ↔ memory-cloud Compatibility
 
+## Unreleased
+
+**Min memory-cloud:** 0.75.0 — follows memory-cloud **0.202.0** (unreleased
+when this was written;
+[#178](https://github.com/kagura-ai/kagura-memory-typescript-sdk/issues/178)).
+
+Per-surface floor: **0.202.0** `RecallOptions.verbosity: "minimal"`,
+`recall --verbosity minimal`, `RecallOptions.maxChars` /
+`recall --max-chars` under 10,000.
+
+| Server | Change | This SDK |
+|---|---|---|
+| 0.202.0 | MCP `recall` takes `verbosity="minimal"`: compact rows without `score` / `importance` / `created_at` / `updated_at`, `confidence` as `{level}` only, no `context_*` / `related_tags` / `hint`, `user_facts` rows without content ([memory-cloud#3155](https://github.com/kagura-ai/memory-cloud/issues/3155)) | `RecallVerbosity` `"minimal"`; `RecallResult.importance` / `score` and `RecallConfidence.result_count` / `rationale` optional; `recall --verbosity minimal` |
+| 0.202.0 | MCP `recall` `max_chars` takes 2,000–100,000 (every other tool keeps 10,000); `verbosity="full"` under 10,000, asked for or the deployment default, is a `validation_error` ([memory-cloud#3155](https://github.com/kagura-ai/memory-cloud/issues/3155)) | `recall` `maxChars` checked against 2,000–100,000, explicit `verbosity: "full"` under 10,000 refused before any request; other methods keep 10,000; `recall --max-chars` 2000–100000 |
+| 0.202.0 | at a small `max_chars` the recall reply drops `related_tags`, `hint`, `explore_hints`, `user_facts` (in that order) and keeps the top row ([memory-cloud#3155](https://github.com/kagura-ai/memory-cloud/issues/3155)) | pass through (documented on `RecallResponse`) |
+
+A server before 0.202.0 refuses `verbosity="minimal"` and a `max_chars`
+under 10,000 with `validation_error`, which `recall()` and the CLI never
+retry without; `kagura-memory recall` then prints
+`note: --verbosity minimal needs memory-cloud 0.202.0+.` and/or
+`note: --max-chars under 10000 needs memory-cloud 0.202.0+.` on stderr.
+
 ## 0.26.0
 
 **Min memory-cloud:** 0.75.0 — checked against memory-cloud up to **0.200.0** (parity target: the Python SDK and CLI 0.44.0, checked up to 0.142.0; the new surface follows memory-cloud's own contract at 0.200.0; [#175](https://github.com/kagura-ai/kagura-memory-typescript-sdk/issues/175)).

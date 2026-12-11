@@ -6,6 +6,44 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+Follows memory-cloud 0.202.0 (the minimal recall reply and recall's own
+2,000-character budget floor, memory-cloud#3155) (#178).
+
+### Added
+
+- `verbosity: "minimal"` on `recall` (`RecallVerbosity`, memory-cloud
+  v0.202.0 or later, memory-cloud#3155, #178): the smallest reply. Rows are
+  compact without `score`, `importance`, `created_at` and `updated_at`;
+  `confidence` is `{ level }` only; the reply has no `context_*` fields,
+  `related_tags` or `hint`; `user_facts` rows come without content. Opt-in
+  only, so a call without it is unchanged. A server before v0.202.0 refuses
+  it (`KaguraError`, `validation_error`). Another value throws
+  `verbosity must be 'compact', 'minimal' or 'full', got …`.
+- `kagura-memory recall --verbosity minimal` (#178), with the floor note
+  `note: --verbosity minimal needs memory-cloud 0.202.0+.` on stderr when a
+  server refuses it with `validation_error` (never retried without).
+
+### Changed
+
+- `recall`'s `maxChars` takes 2,000–100,000 (memory-cloud v0.202.0 or
+  later, memory-cloud#3155, #178); every other budgeted call keeps
+  10,000–100,000. `verbosity: "full"` with a `maxChars` under 10,000 now
+  throws before any request (`verbosity="full" needs maxChars of at least
+  10000; pass verbosity="compact" or "minimal", or raise maxChars`); with
+  `verbosity` omitted the value is sent and the server decides by its own
+  default. A server before v0.202.0 refuses a `maxChars` under 10,000
+  (`KaguraError`, `validation_error`). `kagura-memory recall --max-chars`
+  takes 2000–100000 the same way (`--verbosity full` under 10000 exits 1
+  before any request, naming `max_chars`), and a `validation_error` refusal
+  of one under 10000 prints `note: --max-chars under 10000 needs
+  memory-cloud 0.202.0+.`
+- **Types** (#178): `RecallResult.importance` and `RecallResult.score`, and
+  `RecallConfidence.result_count` and `RecallConfidence.rationale`, are
+  optional, because a minimal reply leaves them out. Code under
+  `strictNullChecks` that reads them as always present needs a check (or
+  `?? fallback`); the wire and the replies of compact / full calls are
+  unchanged.
+
 ## [0.26.0] - 2026-12-11
 
 Follows memory-cloud 0.200.0 (per-request hybrid weights on `recall`, three

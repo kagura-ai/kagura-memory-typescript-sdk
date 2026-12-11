@@ -37,7 +37,7 @@ The audit test also checks that no registered command escapes this comparison.
 | `guardrails digest` | option text, metavar, default wording, or switch grouping: `--profile TEXT`. |
 | `ingest` | Python's optional URL/local-file ingest command is not implemented in this SDK; it is absent from the root list. |
 | `list` | option text, metavar, default wording, or switch grouping: `--order-by [updated_at\|created_at\|importance\|observed_at\|event_start]`, `--order-by [updated_at\|created_at\|importance\|observed_at]`. |
-| `recall` | Usage/description wording; option text, metavar, default wording, or switch grouping: `--order [relevance\|date]` (memory-cloud#3004), `--semantic-weight FLOAT RANGE` / `--bm25-weight FLOAT RANGE` (memory-cloud#3149), `-k INTEGER`, `--rerank`, `--no-rerank`, `--rerank / --no-rerank`. |
+| `recall` | Usage/description wording; option text, metavar, default wording, or switch grouping: `--order [relevance\|date]` (memory-cloud#3004), `--semantic-weight FLOAT RANGE` / `--bm25-weight FLOAT RANGE` (memory-cloud#3149), `--verbosity [compact\|minimal\|full]` and `--max-chars INTEGER RANGE` `[2000<=x<=100000]` (memory-cloud#3155), `-k INTEGER`, `--rerank`, `--no-rerank`, `--rerank / --no-rerank`. |
 | `remember` | option text, metavar, default wording, or switch grouping: `-t, --type TEXT`, `-i, --importance FLOAT`. |
 | `resource events` | Usage/description wording; option text, metavar, default wording, or switch grouping: `-l, --limit INTEGER RANGE`, `--op [upsert\|delete]`, `-V, --version INTEGER`, `--since TEXT`. |
 | `resource indexer-status` | Usage/description wording. |
@@ -115,6 +115,13 @@ fixed in the exception fixture.
 are the Python CLI's options of the same names (python-sdk #367), newer than
 the oracle; their help text, the description paragraph about them and the
 example are fixed in the exception fixture.
+
+`recall --verbosity minimal` and recall's `--max-chars` from 2000
+(memory-cloud v0.202.0, #178) are newer than the oracle: the `--verbosity`
+choices and help, the `--max-chars` range and help, the description
+paragraph about them and the `--verbosity minimal --max-chars 2000` example
+are fixed in the exception fixture, and the audit test reads recall's
+`--max-chars` range from its list of ranges newer than the oracle.
 
 In particular, setup describes the Node integration actually installed:
 Python's hooks, slash commands and Python-process entry forms are not promised.
