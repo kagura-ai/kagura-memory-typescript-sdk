@@ -1,10 +1,8 @@
 # SDK ↔ memory-cloud Compatibility
 
-## Unreleased
+## 0.27.0
 
-**Min memory-cloud:** 0.75.0 — follows memory-cloud **0.202.0** (released
-2026-12-11;
-[#178](https://github.com/kagura-ai/kagura-memory-typescript-sdk/issues/178)).
+**Min memory-cloud:** 0.75.0 — checked against memory-cloud up to **0.202.0** (parity target: the Python SDK and CLI 0.44.0, checked up to 0.142.0; the new surface follows memory-cloud's own contract at 0.202.0; [#178](https://github.com/kagura-ai/kagura-memory-typescript-sdk/issues/178)).
 
 Per-surface floor: **0.202.0** `RecallOptions.verbosity: "minimal"`,
 `recall --verbosity minimal`, `RecallOptions.maxChars` /
