@@ -20,7 +20,12 @@ A server before 0.202.0 refuses `verbosity="minimal"` and a `max_chars`
 under 10,000 with `validation_error`, which `recall()` and the CLI never
 retry without; `kagura-memory recall` then prints
 `note: --verbosity minimal needs memory-cloud 0.202.0+.` and/or
-`note: --max-chars under 10000 needs memory-cloud 0.202.0+.` on stderr.
+`note: --max-chars under 10000 needs memory-cloud 0.202.0+, and --verbosity
+compact or minimal where the server's default verbosity is full.` on stderr
+(the refusal is read from its code alone, so the budget note also covers a
+0.202.0+ deployment whose default verbosity is full). A server from 0.82.0
+before 0.108.0 lists `verbosity` as unknown; the CLI's retry note then names
+0.202.0 as `--verbosity minimal`'s floor.
 
 ## 0.26.0
 

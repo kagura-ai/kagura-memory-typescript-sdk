@@ -21,7 +21,10 @@ Follows memory-cloud 0.202.0 (the minimal recall reply and recall's own
   `verbosity must be 'compact', 'minimal' or 'full', got …`.
 - `kagura-memory recall --verbosity minimal` (#178), with the floor note
   `note: --verbosity minimal needs memory-cloud 0.202.0+.` on stderr when a
-  server refuses it with `validation_error` (never retried without).
+  server refuses it with `validation_error` (never retried without). A
+  server from 0.82.0 before 0.108.0 lists `verbosity` as unknown; the retry
+  note then names 0.202.0 for `--verbosity minimal`, as the Python CLI's
+  does.
 
 ### Changed
 
@@ -29,14 +32,19 @@ Follows memory-cloud 0.202.0 (the minimal recall reply and recall's own
   later, memory-cloud#3155, #178); every other budgeted call keeps
   10,000–100,000. `verbosity: "full"` with a `maxChars` under 10,000 now
   throws before any request (`verbosity="full" needs maxChars of at least
-  10000; pass verbosity="compact" or "minimal", or raise maxChars`); with
+  10000; pass verbosity="compact" or "minimal" under it, or raise maxChars`,
+  the Python SDK's words); with
   `verbosity` omitted the value is sent and the server decides by its own
   default. A server before v0.202.0 refuses a `maxChars` under 10,000
   (`KaguraError`, `validation_error`). `kagura-memory recall --max-chars`
-  takes 2000–100000 the same way (`--verbosity full` under 10000 exits 1
-  before any request, naming `max_chars`), and a `validation_error` refusal
-  of one under 10000 prints `note: --max-chars under 10000 needs
-  memory-cloud 0.202.0+.`
+  takes 2000–100000 the same way (`--verbosity full` under 10000 is a usage
+  error, exit 2, before any request: `--verbosity full needs --max-chars of
+  at least 10000; pass --verbosity compact or minimal under it`, the Python
+  CLI's words), and a `validation_error` refusal of one under 10000 prints
+  `note: --max-chars under 10000 needs memory-cloud 0.202.0+, and --verbosity
+  compact or minimal where the server's default verbosity is full.` (read
+  from the code alone, so it also fits a 0.202.0+ deployment whose default
+  verbosity is full).
 - **Types** (#178): `RecallResult.importance` and `RecallResult.score`, and
   `RecallConfidence.result_count` and `RecallConfidence.rationale`, are
   optional, because a minimal reply leaves them out. Code under
