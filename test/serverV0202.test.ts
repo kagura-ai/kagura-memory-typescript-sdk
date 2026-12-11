@@ -198,7 +198,7 @@ describe("recall maxChars floor 2,000 (v0.202.0)", () => {
         maxChars: 9_999,
       }),
     ).rejects.toThrow(
-      `verbosity="full" needs maxChars of at least 10000; pass verbosity="compact" or "minimal", or raise maxChars`,
+      `verbosity="full" needs maxChars of at least 10000; pass verbosity="compact" or "minimal" under it, or raise maxChars`,
     );
     expect(server.requests).toHaveLength(0);
   });

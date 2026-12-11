@@ -332,7 +332,17 @@ const MAX_CHARS: FlagSpec = {
     "needs server v0.202.0+; default 20000).",
 };
 const MINIMAL_NOTE = "note: --verbosity minimal needs memory-cloud 0.202.0+.";
-const SMALL_BUDGET_NOTE = "note: --max-chars under 10000 needs memory-cloud 0.202.0+.";
+/**
+ * Python's `_echo_small_recall_notes` budget note (python-sdk #370). The
+ * refusal is read from its code only, never from the message, so the note
+ * is worded to hold both for a server before 0.202.0 and for a 0.202.0+
+ * deployment whose default verbosity is full.
+ */
+const SMALL_BUDGET_NOTE =
+  "note: --max-chars under 10000 needs memory-cloud 0.202.0+, and --verbosity compact or minimal " +
+  "where the server's default verbosity is full.";
+/** `--verbosity minimal`'s floor in the retry note (python-sdk #370's `_RECALL_SMALL_FLOOR`). */
+const RECALL_MINIMAL_FLOOR = "0.202.0";
 
 /**
  * The recall shape arguments the CLI sends only when given, in the Python
@@ -464,7 +474,11 @@ async function recallWithShapeFallback(
     dropped = sent.filter((arg) => refused.includes(arg.wire));
   }
   const flags = dropped.map((arg) => arg.flag).join(", ");
-  const needs = dropped.map((arg) => `${arg.flag} needs memory-cloud ${arg.floor}+`).join(", ");
+  // A server that refuses --verbosity as unknown predates minimal's own
+  // floor too: name 0.202.0, as the Python CLI does.
+  const floorOf = (arg: (typeof dropped)[number]) =>
+    arg.option === "verbosity" && shape.verbosity === "minimal" ? RECALL_MINIMAL_FLOOR : arg.floor;
+  const needs = dropped.map((arg) => `${arg.flag} needs memory-cloud ${floorOf(arg)}+`).join(", ");
   writeError(
     `note: the server refused the recall (invalid_argument); retried without ${flags} (${needs}).`,
   );
@@ -573,6 +587,13 @@ const recall: Command = {
     }
     if (rawMaxChars !== undefined) {
       shape.maxChars = parseRanged(MAX_CHARS, rawMaxChars);
+    }
+    // The Python CLI's usage error (exit 2) before the library's check.
+    if (shape.verbosity === "full" && shape.maxChars !== undefined && shape.maxChars < MAX_CHARS_MIN) {
+      throw new CliUsageError(
+        `--verbosity full needs --max-chars of at least ${MAX_CHARS_MIN}; ` +
+          "pass --verbosity compact or minimal under it",
+      );
     }
     const rawOrder = args.values.order;
     const order = rawOrder !== undefined ? parseChoice(ORDER, rawOrder, ORDERS) : undefined;

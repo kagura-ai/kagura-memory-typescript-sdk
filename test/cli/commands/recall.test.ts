@@ -667,6 +667,11 @@ describe("kagura-memory recall --semantic-weight / --bm25-weight (memory-cloud v
   });
 });
 
+/** The Python CLI's `_echo_small_recall_notes` budget note (python-sdk #370). */
+const SMALL_BUDGET_NOTE =
+  "note: --max-chars under 10000 needs memory-cloud 0.202.0+, and --verbosity compact or minimal " +
+  "where the server's default verbosity is full.";
+
 describe("kagura-memory recall --verbosity minimal / --max-chars from 2000 (memory-cloud v0.202.0, #3155)", () => {
   /** What a server before v0.202.0 answers either with (`validation_error`). */
   const OLD_VERBOSITY = {
@@ -721,25 +726,58 @@ describe("kagura-memory recall --verbosity minimal / --max-chars from 2000 (memo
     expect(h.err.join("\n").split("\n").at(-1)).toBe(line);
   });
 
-  it("refuses --verbosity full under 10000 before anything is sent, as bootstrap's --format full", async () => {
+  it("refuses --verbosity full under 10000 as a usage error before anything is sent, as the Python CLI does", async () => {
     const h = harness();
-    expect(await runCli(["recall", "q", "--verbosity", "full", "--max-chars", "9999"], h.deps)).toBe(1);
+    expect(await runCli(["recall", "q", "--verbosity", "full", "--max-chars", "9999"], h.deps)).toBe(2);
     expect(sentCalls(h.server)).toEqual([]);
-    expect(stream(h.err)).toBe(
-      'Error: verbosity="full" needs max_chars of at least 10000; ' +
-        'pass verbosity="compact" or "minimal", or raise max_chars\n',
+    expect(h.err.join("\n").split("\n").at(-1)).toBe(
+      "Error: --verbosity full needs --max-chars of at least 10000; pass --verbosity compact or minimal under it",
     );
+  });
+
+  it("names minimal's floor, not 0.108.0, when a 0.82.0-0.107.x server lists verbosity as unknown", async () => {
+    const h = harness([{ ...REPLIES.REFUSE_107, unknown_arguments: ["verbosity"] }, { status: "success", results: [], count: 0 }]);
+    expect(await runCli(["recall", "q", "--verbosity", "minimal"], h.deps)).toBe(0);
+    const [, second] = sentCalls(h.server);
+    expect(second).not.toHaveProperty("verbosity");
+    const stderr = h.err.join("\n");
+    expect(stderr).toContain("--verbosity needs memory-cloud 0.202.0+");
+    expect(stderr).not.toContain("0.108.0");
+  });
+
+  it("keeps 0.108.0 as --verbosity's retry floor for compact and full", async () => {
+    const h = harness([{ ...REPLIES.REFUSE_107, unknown_arguments: ["verbosity"] }, { status: "success", results: [], count: 0 }]);
+    expect(await runCli(["recall", "q", "--verbosity", "compact"], h.deps)).toBe(0);
+    expect(h.err.join("\n")).toContain("--verbosity needs memory-cloud 0.108.0+");
+  });
+
+  it("points at --verbosity compact or minimal when a 0.202.0+ server's default full refuses a small budget", async () => {
+    // The message is never read: the note's wording holds for both an older
+    // server and a 0.202.0+ deployment whose default verbosity is full.
+    const DEFAULT_FULL = {
+      status: "error",
+      error: "validation_error",
+      message:
+        "verbosity 'full' (this deployment's default) needs max_chars of at least 10000; " +
+        "pass verbosity='compact' or 'minimal', or raise max_chars",
+      received: 5000,
+    };
+    const h = harness([DEFAULT_FULL]);
+    expect(await runCli(["recall", "q", "--max-chars", "5000"], h.deps)).toBe(1);
+    expect(sentCalls(h.server)).toHaveLength(1);
+    expect(h.err).toContain(SMALL_BUDGET_NOTE);
+    expect(SMALL_BUDGET_NOTE).toContain("--verbosity compact or minimal where the server's default verbosity is full");
   });
 
   it.each([
     [["--verbosity", "minimal"], OLD_VERBOSITY, ["note: --verbosity minimal needs memory-cloud 0.202.0+."]],
-    [["--max-chars", "2000"], OLD_MAX_CHARS, ["note: --max-chars under 10000 needs memory-cloud 0.202.0+."]],
+    [["--max-chars", "2000"], OLD_MAX_CHARS, [SMALL_BUDGET_NOTE]],
     [
       ["--verbosity", "minimal", "--max-chars", "2000"],
       OLD_VERBOSITY,
       [
         "note: --verbosity minimal needs memory-cloud 0.202.0+.",
-        "note: --max-chars under 10000 needs memory-cloud 0.202.0+.",
+        SMALL_BUDGET_NOTE,
       ],
     ],
   ])("names the floor when an older server refuses %j, without a retry", async (flags, reply, notes) => {
@@ -763,7 +801,7 @@ describe("kagura-memory recall --verbosity minimal / --max-chars from 2000 (memo
     expect(first).toMatchObject({ verbosity: "minimal", max_chars: 2_000 });
     expect(second).not.toHaveProperty("verbosity");
     expect(second).toMatchObject({ max_chars: 2_000 });
-    expect(h.err).toContain("note: --max-chars under 10000 needs memory-cloud 0.202.0+.");
+    expect(h.err).toContain(SMALL_BUDGET_NOTE);
   });
 
   it("describes minimal and the 2000 floor in --help", async () => {

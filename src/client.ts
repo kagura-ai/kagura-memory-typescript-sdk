@@ -3535,7 +3535,7 @@ export class KaguraClient {
       if (verbosity === "full" && budget < MAX_CHARS_MIN) {
         throw new Error(
           `verbosity="full" needs ${maxCharsName} of at least ${MAX_CHARS_MIN}; ` +
-            `pass verbosity="compact" or "minimal", or raise ${maxCharsName}`,
+            `pass verbosity="compact" or "minimal" under it, or raise ${maxCharsName}`,
         );
       }
       args.max_chars = budget;
