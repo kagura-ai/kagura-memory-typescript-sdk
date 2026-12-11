@@ -190,6 +190,7 @@ const PYTHON_EXAMPLES: ReadonlyArray<readonly [string, readonly string[]]> = [
     "    kagura-memory recall \"release notes\" --full 0",
     "    kagura-memory recall \"where the team meets\" --order date",
     "    kagura-memory recall \"ABC-1234 waterproof\" --semantic-weight 0.4 --bm25-weight 0.6",
+    "    kagura-memory recall \"deploy runbook\" --verbosity minimal --max-chars 2000",
   ]],
   ["reference", [
     "  Examples:",

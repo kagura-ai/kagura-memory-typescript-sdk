@@ -32,7 +32,7 @@ import type {
 } from "../../models.js";
 import { pyStrip } from "../../pyCompat.js";
 import { pyTruthy } from "../../python.js";
-import { MAX_CHARS_MAX, MAX_CHARS_MIN, RECALL_FULL_MAX } from "../../responseBudget.js";
+import { MAX_CHARS_MAX, MAX_CHARS_MIN, RECALL_FULL_MAX, RECALL_MAX_CHARS_MIN } from "../../responseBudget.js";
 import { meetsMinimum } from "../../versionCheck.js";
 import { examples, requireArg, requireOption, rejectExtraArgs, type Command } from "../command.js";
 import { formatJson } from "../output.js";
@@ -262,15 +262,17 @@ const remember: Command = {
 
 const RECALL_K = kFlag("Number of results", "5");
 
-const VERBOSITIES: readonly RecallVerbosity[] = ["compact", "full"];
+const VERBOSITIES: readonly RecallVerbosity[] = ["compact", "minimal", "full"];
 
 const VERBOSITY: FlagSpec = {
   name: "verbosity",
   type: "value",
-  metavar: "[compact|full]",
+  metavar: "[compact|minimal|full]",
   help:
     "Result detail (server v0.108.0+). compact, the server default: 160-character " +
-    "summaries without tags; full: uncut summaries, tags, context_summary and scope.",
+    "summaries without tags; minimal (server v0.202.0+): compact rows without score, " +
+    "importance, created_at and updated_at, for a small budget; full: uncut " +
+    "summaries, tags, context_summary and scope (not with a budget under 10000).",
 };
 const ORDERS: readonly RecallOrder[] = ["relevance", "date"];
 
@@ -314,13 +316,33 @@ const FULL: FlagSpec = {
     "How many top results carry content, up to 1,500 characters each " +
     "(server v0.114.0+; default: the server's, 3 unless set; 0: summaries only).",
 };
+/** recall's `--max-chars`: its own floor, 2000 (memory-cloud v0.202.0+, #3155). */
 const MAX_CHARS: FlagSpec = {
-  range: { min: MAX_CHARS_MIN, max: MAX_CHARS_MAX, rangeLabel: `${MAX_CHARS_MIN}<=x<=${MAX_CHARS_MAX}`, integer: true, },
+  range: {
+    min: RECALL_MAX_CHARS_MIN,
+    max: MAX_CHARS_MAX,
+    rangeLabel: `${RECALL_MAX_CHARS_MIN}<=x<=${MAX_CHARS_MAX}`,
+    integer: true,
+  },
   name: "max-chars",
   type: "value",
   metavar: "INTEGER",
-  help: "Response budget in characters, 10000-100000 (server v0.82.0+; default 20000).",
+  help:
+    "Response budget in characters, 2000-100000 (server v0.82.0+; below 10000 " +
+    "needs server v0.202.0+; default 20000).",
 };
+const MINIMAL_NOTE = "note: --verbosity minimal needs memory-cloud 0.202.0+.";
+/**
+ * Python's `_echo_small_recall_notes` budget note (python-sdk #370). The
+ * refusal is read from its code only, never from the message, so the note
+ * is worded to hold both for a server before 0.202.0 and for a 0.202.0+
+ * deployment whose default verbosity is full.
+ */
+const SMALL_BUDGET_NOTE =
+  "note: --max-chars under 10000 needs memory-cloud 0.202.0+, and --verbosity compact or minimal " +
+  "where the server's default verbosity is full.";
+/** `--verbosity minimal`'s floor in the retry note (python-sdk #370's `_RECALL_SMALL_FLOOR`). */
+const RECALL_MINIMAL_FLOOR = "0.202.0";
 
 /**
  * The recall shape arguments the CLI sends only when given, in the Python
@@ -390,6 +412,20 @@ export function refusesHybridWeights(err: unknown): boolean {
   return listed !== undefined && (listed.includes("semantic_weight") || listed.includes("bm25_weight"));
 }
 
+/**
+ * The `note:` lines naming memory-cloud 0.202.0 when a call that sent
+ * `--verbosity minimal` or a `--max-chars` under 10000 is refused with
+ * `validation_error` (#3155): a server before 0.202.0 refuses either with
+ * that code, which is not an `invalid_argument` and so never retried.
+ */
+function recallFloorNotes(err: unknown, shape: RecallShape): string[] {
+  if ((err as { code?: unknown } | null | undefined)?.code !== "validation_error") return [];
+  const notes: string[] = [];
+  if (shape.verbosity === "minimal") notes.push(MINIMAL_NOTE);
+  if (shape.maxChars !== undefined && shape.maxChars < MAX_CHARS_MIN) notes.push(SMALL_BUDGET_NOTE);
+  return notes;
+}
+
 /** The recall arguments sent only when given and never retried without. */
 interface RecallUnretried {
   order: boolean;
@@ -411,6 +447,8 @@ interface RecallUnretried {
  * refusal that drops no shape flag and lists the weights gets a `note:`
  * naming their floor; a refused retry gets the `--order` and weights notes
  * for whichever of them it still sent, as the Python CLI's `op` does.
+ * A `validation_error` of either call that sent `--verbosity minimal` or a
+ * `--max-chars` under 10000 gets a `note:` naming 0.202.0.
  */
 async function recallWithShapeFallback(
   writeError: (line: string) => void,
@@ -430,12 +468,17 @@ async function recallWithShapeFallback(
     );
     if (refused.length === 0) {
       if (unretried.weights && refusesHybridWeights(e)) writeError(HYBRID_WEIGHTS_NOTE);
+      for (const note of recallFloorNotes(e, shape)) writeError(note);
       throw e;
     }
     dropped = sent.filter((arg) => refused.includes(arg.wire));
   }
   const flags = dropped.map((arg) => arg.flag).join(", ");
-  const needs = dropped.map((arg) => `${arg.flag} needs memory-cloud ${arg.floor}+`).join(", ");
+  // A server that refuses --verbosity as unknown predates minimal's own
+  // floor too: name 0.202.0, as the Python CLI does.
+  const floorOf = (arg: (typeof dropped)[number]) =>
+    arg.option === "verbosity" && shape.verbosity === "minimal" ? RECALL_MINIMAL_FLOOR : arg.floor;
+  const needs = dropped.map((arg) => `${arg.flag} needs memory-cloud ${floorOf(arg)}+`).join(", ");
   writeError(
     `note: the server refused the recall (invalid_argument); retried without ${flags} (${needs}).`,
   );
@@ -450,6 +493,7 @@ async function recallWithShapeFallback(
       if (unretried.order) writeError("note: --order needs memory-cloud 0.182.0+.");
       if (unretried.weights) writeError(HYBRID_WEIGHTS_NOTE);
     }
+    for (const note of recallFloorNotes(e, retry)) writeError(note);
     throw e;
   }
 }
@@ -472,6 +516,11 @@ const recall: Command = {
     "  search alone fuses its semantic and keyword legs with these weights\n" +
     "  (memory-cloud 0.200.0+); the reply then carries hybrid_weights. Like\n" +
     "  --order they are sent only when given and never retried without.\n\n" +
+    "  --verbosity minimal, the smallest reply, and a --max-chars under 10000\n" +
+    "  need memory-cloud 0.202.0+: an older server refuses them\n" +
+    "  (validation_error), which is not retried, and a note on stderr names the\n" +
+    "  floor. --verbosity full under --max-chars 10000 is refused before\n" +
+    "  anything is sent.\n\n" +
     examples(
       'recall "FastAPI dependency injection"',
       'recall "OAuth2 implementation" -k 10',
@@ -482,6 +531,7 @@ const recall: Command = {
       'recall "release notes" --full 0',
       'recall "where the team meets" --order date',
       'recall "ABC-1234 waterproof" --semantic-weight 0.4 --bm25-weight 0.6',
+      'recall "deploy runbook" --verbosity minimal --max-chars 2000',
     ),
   spec: {
     flags: [
@@ -538,6 +588,13 @@ const recall: Command = {
     if (rawMaxChars !== undefined) {
       shape.maxChars = parseRanged(MAX_CHARS, rawMaxChars);
     }
+    // The Python CLI's usage error (exit 2) before the library's check.
+    if (shape.verbosity === "full" && shape.maxChars !== undefined && shape.maxChars < MAX_CHARS_MIN) {
+      throw new CliUsageError(
+        `--verbosity full needs --max-chars of at least ${MAX_CHARS_MIN}; ` +
+          "pass --verbosity compact or minimal under it",
+      );
+    }
     const rawOrder = args.values.order;
     const order = rawOrder !== undefined ? parseChoice(ORDER, rawOrder, ORDERS) : undefined;
     const semanticWeight = optionalRanged(args, SEMANTIC_WEIGHT);
@@ -552,17 +609,21 @@ const recall: Command = {
       recallWithShapeFallback(
         deps.writeError,
         (shapeArgs) =>
-          client.recall({
-            contextId,
-            query,
-            k,
-            ...(useRerank !== undefined ? { useRerank } : {}),
-            ...(trustedOnly ? { filters: { trust_tier: "trusted" } } : {}),
-            ...shapeArgs,
-            ...(order !== undefined ? { order } : {}),
-            // #3149: the same rule — only when given.
-            ...(weights ?? {}),
-          }),
+          // pythonOptionNames: a local refusal names max_chars, as
+          // bootstrap's does.
+          client.recall(
+            pythonOptionNames({
+              contextId,
+              query,
+              k,
+              ...(useRerank !== undefined ? { useRerank } : {}),
+              ...(trustedOnly ? { filters: { trust_tier: "trusted" } } : {}),
+              ...shapeArgs,
+              ...(order !== undefined ? { order } : {}),
+              // #3149: the same rule — only when given.
+              ...(weights ?? {}),
+            }),
+          ),
         shape,
         { order: order !== undefined, weights: weights !== undefined },
       ),

@@ -289,6 +289,10 @@ const REPLIES = {
   }
 } as const;
 
+// The Python CLI 0.44.0's "bad verbosity" (`'compact', 'full'`) and
+// "max-chars too low" / "too high" (`10000<=x<=100000`) cases are left out:
+// from memory-cloud v0.202.0 (#178) --verbosity takes minimal and recall's
+// --max-chars starts at 2000; the describe for v0.202.0 below has them.
 const CASES: PythonCase[] = [
   {
     name: "compact default",
@@ -354,15 +358,6 @@ const CASES: PythonCase[] = [
     stderr: "Error: recall failed (invalid_argument): recall does not accept the arguments 'full', 'verbosity'. Arguments its inputSchema declares: context_id, context_ids, filters, include_explore_hints, include_superseded, k, max_chars, query, search_mode, use_rerank.\n  Help: Remove the unknown arguments or rename them as suggested, then call the tool again. tools/list shows each tool's inputSchema.\n",
   },
   {
-    name: "bad verbosity",
-    argv: ["recall", "q", "--verbosity", "verbose"],
-    replies: [],
-    calls: [],
-    code: 2,
-    stdout: "",
-    stderr: "Usage: kagura recall [OPTIONS] QUERY\nTry 'kagura recall --help' for help.\n\nError: Invalid value for '--verbosity': 'verbose' is not one of 'compact', 'full'.\n",
-  },
-  {
     name: "full too high",
     argv: ["recall", "q", "--full", "101"],
     replies: [],
@@ -388,24 +383,6 @@ const CASES: PythonCase[] = [
     code: 2,
     stdout: "",
     stderr: "Usage: kagura recall [OPTIONS] QUERY\nTry 'kagura recall --help' for help.\n\nError: Invalid value for '--full': 'abc' is not a valid integer range.\n",
-  },
-  {
-    name: "max-chars too low",
-    argv: ["recall", "q", "--max-chars", "9999"],
-    replies: [],
-    calls: [],
-    code: 2,
-    stdout: "",
-    stderr: "Usage: kagura recall [OPTIONS] QUERY\nTry 'kagura recall --help' for help.\n\nError: Invalid value for '--max-chars': 9999 is not in the range 10000<=x<=100000.\n",
-  },
-  {
-    name: "max-chars too high",
-    argv: ["recall", "q", "--max-chars", "100001"],
-    replies: [],
-    calls: [],
-    code: 2,
-    stdout: "",
-    stderr: "Usage: kagura recall [OPTIONS] QUERY\nTry 'kagura recall --help' for help.\n\nError: Invalid value for '--max-chars': 100001 is not in the range 10000<=x<=100000.\n",
   },
 ];
 
@@ -442,16 +419,20 @@ describe("kagura-memory recall --verbosity / --full / --max-chars", () => {
     expect(await runCli(["recall", "--help"], h.deps)).toBe(0);
     const help = h.out.join("\n");
     const line = (flag: string) => optionLines(help).find((l) => l.trimStart().startsWith(`${flag} `)) ?? "";
+    // #178 adds minimal between the Python CLI 0.44.0's two choices.
     expect(prose(line("--verbosity"))).toContain(
-      prose("--verbosity [compact|full]  Result detail (server v0.108.0+). compact, the server default: " +
-        "160-character summaries without tags; full: uncut summaries, tags, context_summary and scope."),
+      prose("Result detail (server v0.108.0+). compact, the server default: " +
+        "160-character summaries without tags;"),
     );
+    expect(prose(line("--verbosity"))).toContain(prose("full: uncut summaries, tags, context_summary and scope"));
     expect(prose(line("--full"))).toContain(
       prose("How many top results carry content, up to 1,500 characters each " +
         "(server v0.114.0+; default: the server's, 3 unless set; 0: summaries only)."),
     );
+    // #178: recall's own floor, 2000 (the Python CLI 0.44.0 says 10000-100000).
     expect(prose(line("--max-chars"))).toContain(
-      prose("Response budget in characters, 10000-100000 (server v0.82.0+; default 20000)."),
+      prose("Response budget in characters, 2000-100000 (server v0.82.0+; below 10000 " +
+        "needs server v0.202.0+; default 20000)."),
     );
     // The Python CLI's docstring paragraph, as click wraps it.
     expect(prose(help)).toContain(
@@ -683,5 +664,154 @@ describe("kagura-memory recall --semantic-weight / --bm25-weight (memory-cloud v
     const stderr = h.err.join("\n");
     expect(stderr).toContain("note: --order needs memory-cloud 0.182.0+.");
     expect(stderr).not.toContain("0.200.0");
+  });
+});
+
+/** The Python CLI's `_echo_small_recall_notes` budget note (python-sdk #370). */
+const SMALL_BUDGET_NOTE =
+  "note: --max-chars under 10000 needs memory-cloud 0.202.0+, and --verbosity compact or minimal " +
+  "where the server's default verbosity is full.";
+
+describe("kagura-memory recall --verbosity minimal / --max-chars from 2000 (memory-cloud v0.202.0, #3155)", () => {
+  /** What a server before v0.202.0 answers either with (`validation_error`). */
+  const OLD_VERBOSITY = {
+    status: "error",
+    error: "validation_error",
+    message: "verbosity must be 'compact' or 'full'",
+    received: "minimal",
+  };
+  const OLD_MAX_CHARS = {
+    status: "error",
+    error: "validation_error",
+    message: "max_chars must be an integer between 10000 and 100000 (characters, not tokens).",
+    received: 2000,
+  };
+  const MINIMAL = {
+    confidence: { level: "high" },
+    status: "success",
+    results: [{ memory_id: "aaaaaaaa-0000-4000-8000-000000000002", summary: "Runbook: rotate the deploy key", type: "note" }],
+    count: 1,
+  };
+
+  it("sends verbosity minimal and max_chars 2000, and prints the minimal reply as sent", async () => {
+    const h = harness([MINIMAL]);
+    expect(await runCli(["recall", "q", "--verbosity", "minimal", "--max-chars", "2000"], h.deps)).toBe(0);
+    expect(sentCalls(h.server)).toEqual([
+      { query: "q", k: 5, context_id: CTX, verbosity: "minimal", max_chars: 2_000 },
+    ]);
+    expect(JSON.parse(h.out.join("\n"))).toEqual(MINIMAL);
+    expect(h.err).toEqual([]);
+  });
+
+  it("sends --max-chars under 10000 without --verbosity: the server's default decides", async () => {
+    const h = harness();
+    expect(await runCli(["recall", "q", "--max-chars", "9999"], h.deps)).toBe(0);
+    expect(sentCalls(h.server)).toEqual([{ query: "q", k: 5, context_id: CTX, max_chars: 9_999 }]);
+  });
+
+  it.each([
+    [["--max-chars", "1999"], "Error: Invalid value for '--max-chars': 1999 is not in the range 2000<=x<=100000."],
+    [
+      ["--max-chars", "100001"],
+      "Error: Invalid value for '--max-chars': 100001 is not in the range 2000<=x<=100000.",
+    ],
+    [
+      ["--verbosity", "verbose"],
+      "Error: Invalid value for '--verbosity': 'verbose' is not one of 'compact', 'minimal', 'full'.",
+    ],
+  ])("refuses %j as a usage error, before anything is sent", async (flags, line) => {
+    const h = harness();
+    expect(await runCli(["recall", "q", ...flags], h.deps)).toBe(2);
+    expect(sentCalls(h.server)).toEqual([]);
+    expect(h.err.join("\n").split("\n").at(-1)).toBe(line);
+  });
+
+  it("refuses --verbosity full under 10000 as a usage error before anything is sent, as the Python CLI does", async () => {
+    const h = harness();
+    expect(await runCli(["recall", "q", "--verbosity", "full", "--max-chars", "9999"], h.deps)).toBe(2);
+    expect(sentCalls(h.server)).toEqual([]);
+    expect(h.err.join("\n").split("\n").at(-1)).toBe(
+      "Error: --verbosity full needs --max-chars of at least 10000; pass --verbosity compact or minimal under it",
+    );
+  });
+
+  it("names minimal's floor, not 0.108.0, when a 0.82.0-0.107.x server lists verbosity as unknown", async () => {
+    const h = harness([{ ...REPLIES.REFUSE_107, unknown_arguments: ["verbosity"] }, { status: "success", results: [], count: 0 }]);
+    expect(await runCli(["recall", "q", "--verbosity", "minimal"], h.deps)).toBe(0);
+    const [, second] = sentCalls(h.server);
+    expect(second).not.toHaveProperty("verbosity");
+    const stderr = h.err.join("\n");
+    expect(stderr).toContain("--verbosity needs memory-cloud 0.202.0+");
+    expect(stderr).not.toContain("0.108.0");
+  });
+
+  it("keeps 0.108.0 as --verbosity's retry floor for compact and full", async () => {
+    const h = harness([{ ...REPLIES.REFUSE_107, unknown_arguments: ["verbosity"] }, { status: "success", results: [], count: 0 }]);
+    expect(await runCli(["recall", "q", "--verbosity", "compact"], h.deps)).toBe(0);
+    expect(h.err.join("\n")).toContain("--verbosity needs memory-cloud 0.108.0+");
+  });
+
+  it("points at --verbosity compact or minimal when a 0.202.0+ server's default full refuses a small budget", async () => {
+    // The message is never read: the note's wording holds for both an older
+    // server and a 0.202.0+ deployment whose default verbosity is full.
+    const DEFAULT_FULL = {
+      status: "error",
+      error: "validation_error",
+      message:
+        "verbosity 'full' (this deployment's default) needs max_chars of at least 10000; " +
+        "pass verbosity='compact' or 'minimal', or raise max_chars",
+      received: 5000,
+    };
+    const h = harness([DEFAULT_FULL]);
+    expect(await runCli(["recall", "q", "--max-chars", "5000"], h.deps)).toBe(1);
+    expect(sentCalls(h.server)).toHaveLength(1);
+    expect(h.err).toContain(SMALL_BUDGET_NOTE);
+    expect(SMALL_BUDGET_NOTE).toContain("--verbosity compact or minimal where the server's default verbosity is full");
+  });
+
+  it.each([
+    [["--verbosity", "minimal"], OLD_VERBOSITY, ["note: --verbosity minimal needs memory-cloud 0.202.0+."]],
+    [["--max-chars", "2000"], OLD_MAX_CHARS, [SMALL_BUDGET_NOTE]],
+    [
+      ["--verbosity", "minimal", "--max-chars", "2000"],
+      OLD_VERBOSITY,
+      [
+        "note: --verbosity minimal needs memory-cloud 0.202.0+.",
+        SMALL_BUDGET_NOTE,
+      ],
+    ],
+  ])("names the floor when an older server refuses %j, without a retry", async (flags, reply, notes) => {
+    const h = harness([reply]);
+    expect(await runCli(["recall", "q", ...flags], h.deps)).toBe(1);
+    expect(sentCalls(h.server)).toHaveLength(1);
+    for (const note of notes) expect(h.err).toContain(note);
+  });
+
+  it("gives no note for a validation_error when neither was sent", async () => {
+    const h = harness([OLD_MAX_CHARS]);
+    expect(await runCli(["recall", "q", "--verbosity", "compact", "--max-chars", "10000"], h.deps)).toBe(1);
+    expect(h.err.join("\n")).not.toContain("0.202.0");
+  });
+
+  it("names the floor after a retry that still sent them", async () => {
+    // v0.107.0 lists verbosity as unknown; the retry still sends --max-chars 2000.
+    const h = harness([{ ...REPLIES.REFUSE_107, unknown_arguments: ["verbosity"] }, OLD_MAX_CHARS]);
+    expect(await runCli(["recall", "q", "--verbosity", "minimal", "--max-chars", "2000"], h.deps)).toBe(1);
+    const [first, second] = sentCalls(h.server);
+    expect(first).toMatchObject({ verbosity: "minimal", max_chars: 2_000 });
+    expect(second).not.toHaveProperty("verbosity");
+    expect(second).toMatchObject({ max_chars: 2_000 });
+    expect(h.err).toContain(SMALL_BUDGET_NOTE);
+  });
+
+  it("describes minimal and the 2000 floor in --help", async () => {
+    const h = harness();
+    expect(await runCli(["recall", "--help"], h.deps)).toBe(0);
+    const help = h.out.join("\n");
+    const line = (flag: string) => optionLines(help).find((l) => l.trimStart().startsWith(`${flag} `)) ?? "";
+    expect(line("--verbosity")).toContain("[compact|minimal|full]");
+    expect(prose(line("--verbosity"))).toContain("minimal (server v0.202.0+)");
+    expect(prose(line("--max-chars"))).toContain("2000-100000");
+    expect(line("--max-chars")).toContain("[2000<=x<=100000]");
   });
 });

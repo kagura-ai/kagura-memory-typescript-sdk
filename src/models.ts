@@ -1595,9 +1595,13 @@ export interface RecallNearbyResponse {
  *
  * `"compact"` is the server default: a 160-character `summary` head and no
  * `tags`, `context_summary` or `scope`. `"full"` adds those, `version`
- * (v0.113.0+) and the uncut `summary`.
+ * (v0.113.0+) and the uncut `summary`. `"minimal"` (memory-cloud v0.202.0+,
+ * memory-cloud#3155; opt-in only, never a deployment default) is compact
+ * without `score`, `importance`, `created_at` and `updated_at` on a row,
+ * with `confidence` as its `level` only and no `context_*`, `related_tags`
+ * or `hint` on the reply; a server before v0.202.0 refuses it.
  */
-export type RecallVerbosity = "compact" | "full";
+export type RecallVerbosity = "compact" | "minimal" | "full";
 
 /**
  * Valid `recall` `order` values (memory-cloud v0.182.0+, #3004; request
@@ -1622,13 +1626,15 @@ export type RecallDateSource = "event" | "observed" | "created";
  * source of truth.
  */
 export interface RecallConfidence {
-  /** `"high"`, `"moderate"`, `"low"` or `"none"`. */
+  /** `"high"`, `"moderate"`, `"low"` or `"none"`; the only key on `verbosity: "minimal"` (v0.202.0+). */
   level: string;
   top_score?: number | null;
   prominence?: number | null;
   relative_margin?: number | null;
-  result_count: number;
-  rationale: string;
+  /** Absent on `verbosity: "minimal"` (v0.202.0+). */
+  result_count?: number;
+  /** Absent on `verbosity: "minimal"` (v0.202.0+). */
+  rationale?: string;
 }
 
 /**
@@ -1730,7 +1736,10 @@ export interface RecallSelector {
  * - **full** (`verbosity: "full"`, and every server before v0.108.0): the
  *   uncut `summary` plus `context_summary`, `scope`, `tags` and `version`
  *   (v0.113.0+).
- * - Both: `content` on the top `full` rows (v0.114.0+, up to 1,500
+ * - **minimal** (`verbosity: "minimal"`, v0.202.0+, memory-cloud#3155):
+ *   compact without `importance`, `score`, `created_at` and `updated_at`,
+ *   which is why those are optional here.
+ * - All: `content` on the top `full` rows (v0.114.0+, up to 1,500
  *   characters; `content_truncated` / `content_next_offset` when cut,
  *   `spans` when the LLM selector cut it to passages, v0.115.0 to
  *   v0.190.x),
@@ -1775,18 +1784,21 @@ export interface RecallResult {
    */
   spans?: Array<{ start: number; end: number }>;
   type: string;
-  importance: number;
-  score: number | null;
+  /** Absent on `verbosity: "minimal"` (v0.202.0+). */
+  importance?: number;
+  /** Absent on `verbosity: "minimal"` (v0.202.0+). */
+  score?: number | null;
   /** `verbosity: "full"` only. */
   context_summary?: string | null;
   /** `verbosity: "full"` only. */
   scope?: string;
   /**
-   * ISO 8601, on both shapes: compact rows carry it from v0.108.0 (the
-   * server CHANGELOG lists it as full-only there; its code and tests do not).
+   * ISO 8601, on compact and full rows: compact rows carry it from v0.108.0
+   * (the server CHANGELOG lists it as full-only there; its code and tests do
+   * not). Absent on `verbosity: "minimal"` (v0.202.0+).
    */
   created_at?: string;
-  /** ISO 8601; `null` on a memory never edited. */
+  /** ISO 8601; `null` on a memory never edited. Absent on `verbosity: "minimal"`. */
   updated_at?: string | null;
   /** When the fact held, a date or a UTC datetime (v0.127.0+, #2330). */
   observed_at?: string;
@@ -1828,7 +1840,12 @@ export interface RecallHybridWeights {
  * first (`full_applied` then counts the rows that kept it), then
  * `context_summary` off every row (`context_summary_omitted: true`), then
  * drops the lowest-ranked rows (`truncated: true`; `count` is the rows
- * returned).
+ * returned). From v0.202.0, when not one row fits, `related_tags`, `hint`,
+ * `explore_hints` and `user_facts` leave first; the top row is always kept.
+ *
+ * On `verbosity: "minimal"` (v0.202.0+, memory-cloud#3155) the reply has
+ * no `context_*` fields, `related_tags` or `hint`, `confidence` carries
+ * `level` only, and `user_facts` rows come without content.
  */
 export interface RecallResponse {
   confidence?: RecallConfidence;

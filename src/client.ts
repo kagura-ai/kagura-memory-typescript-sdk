@@ -94,7 +94,7 @@ import type {
 import { JsonNestingError, mergeJsonObjects, parseJsonLossless } from "./losslessJson.js";
 import { pathSegment } from "./pathSegment.js";
 import { retainModelDump } from "./modelDumpView.js";
-import { RECALL_FULL_MAX, validateIntRange, validateMaxChars } from "./responseBudget.js";
+import { RECALL_FULL_MAX, RECALL_MAX_CHARS_MIN, validateIntRange, validateMaxChars } from "./responseBudget.js";
 import {
   DUPLICATES_RESPONSE,
   EMBEDDING_MODELS_RESPONSE,
@@ -535,16 +535,21 @@ export interface RecallOptions {
    */
   includeSuperseded?: boolean;
   /**
-   * Result detail, `"compact"` or `"full"` (server v0.108.0+). Omit it to
-   * get the deployment default — compact unless
-   * `MCP_RECALL_DEFAULT_VERBOSITY` says otherwise.
+   * Result detail, `"compact"`, `"minimal"` or `"full"` (server v0.108.0+;
+   * `"minimal"` v0.202.0+). Omit it to get the deployment default — compact
+   * unless `MCP_RECALL_DEFAULT_VERBOSITY` says otherwise.
    *
    * A compact hit is `memory_id`, the first 160 characters of `summary`
    * (`summary_cut: true` when it was shortened), `type`, `importance`,
    * `score`, `created_at`, `updated_at` and the content keys
    * (see {@link RecallOptions.full}). `"full"` adds `context_summary`,
    * `scope`, `tags`, `version` (v0.113.0+) and the uncut `summary`; code
-   * that reads those from a hit needs it. See {@link RecallResult}.
+   * that reads those from a hit needs it. `"minimal"` (memory-cloud#3155),
+   * the smallest reply, for a small `maxChars`: compact rows without
+   * `score`, `importance`, `created_at` and `updated_at`, `confidence` as
+   * its `level` only, no `context_*` fields, `related_tags` or `hint`, and
+   * `user_facts` rows without content. A server before v0.202.0 refuses it
+   * (`KaguraError`, `validation_error`). See {@link RecallResult}.
    */
   verbosity?: RecallVerbosity;
   /**
@@ -561,12 +566,17 @@ export interface RecallOptions {
    */
   full?: number;
   /**
-   * Response budget in characters, not tokens: 10,000-100,000 (server
-   * default 20,000; v0.82.0+). Over budget the server takes `content` off
-   * the lowest-ranked rows first (`full_applied` then counts the rows that
-   * kept it), then `context_summary` off every row
+   * Response budget in characters, not tokens: 2,000-100,000 (server
+   * default 20,000; v0.82.0+; under 10,000 v0.202.0+, where an older server
+   * answers `validation_error`). `verbosity: "full"` needs 10,000 or more:
+   * under it this throws before any request; with `verbosity` omitted the
+   * server refuses when its own default is full. Over budget the server
+   * takes `content` off the lowest-ranked rows first (`full_applied` then
+   * counts the rows that kept it), then `context_summary` off every row
    * (`context_summary_omitted: true`), then drops the lowest-ranked rows
-   * (`truncated: true`; `count` is the rows returned).
+   * (`truncated: true`; `count` is the rows returned); from v0.202.0, when
+   * not one row fits, `related_tags`, `hint`, `explore_hints` and
+   * `user_facts` go first, and the top row is always kept.
    */
   maxChars?: number;
   /**
@@ -2388,6 +2398,9 @@ function validateBound(label: string, value: unknown, limit: number): void {
   }
 }
 
+/** recall's `verbosity` values, the server's `RECALL_VERBOSITIES` ("minimal" v0.202.0+). */
+const RECALL_VERBOSITIES: readonly RecallVerbosity[] = ["compact", "minimal", "full"];
+
 // ---------------------------------------------------------------------------
 // Session tools (#86): local checks mirroring the server's own bounds
 // ---------------------------------------------------------------------------
@@ -3420,8 +3433,9 @@ export class KaguraClient {
    * @throws Error if `query` is empty/whitespace; if neither `contextId`
    *   nor `contextIds` is provided; if `contextIds` has fewer than 2 or
    *   more than 20 IDs; if `searchMode` is invalid; if `verbosity` is not
-   *   `"compact"` / `"full"`; if `full` (0-100) or `maxChars`
-   *   (10,000-100,000) is not an integer in range; or if `observedAfter` /
+   *   `"compact"` / `"minimal"` / `"full"`; if `full` (0-100) or `maxChars`
+   *   (2,000-100,000) is not an integer in range; if `verbosity: "full"`
+   *   comes with `maxChars` below 10,000; or if `observedAfter` /
    *   `observedBefore` / `eventAfter` / `eventBefore` is given beside the
    *   same key in `filters`; or if `semanticWeight` / `bm25Weight` are not
    *   both given, not numbers from 0 to 1, do not sum to 1 (within 1e-6),
@@ -3503,9 +3517,10 @@ export class KaguraClient {
       args.order = order;
     }
     const { verbosity, full, maxChars } = options;
+    const maxCharsName = optionLabel(options, "maxChars");
     if (isSet(verbosity)) {
-      if (verbosity !== "compact" && verbosity !== "full") {
-        throw new Error(`verbosity must be 'compact' or 'full', got ${pyRepr(verbosity)}`);
+      if (!(RECALL_VERBOSITIES as readonly unknown[]).includes(verbosity)) {
+        throw new Error(`verbosity must be 'compact', 'minimal' or 'full', got ${pyRepr(verbosity)}`);
       }
       args.verbosity = verbosity;
     }
@@ -3513,7 +3528,17 @@ export class KaguraClient {
       args.full = validateIntRange("full", full, 0, RECALL_FULL_MAX);
     }
     if (isSet(maxChars)) {
-      args.max_chars = validateMaxChars(maxChars);
+      // memory-cloud v0.202.0 (#3155): recall's own floor, 2,000.
+      const budget = validateIntRange(maxCharsName, maxChars, RECALL_MAX_CHARS_MIN, MAX_CHARS_MAX);
+      // Only an explicit full: an omitted verbosity is the deployment's
+      // default, which the server checks against max_chars itself.
+      if (verbosity === "full" && budget < MAX_CHARS_MIN) {
+        throw new Error(
+          `verbosity="full" needs ${maxCharsName} of at least ${MAX_CHARS_MIN}; ` +
+            `pass verbosity="compact" or "minimal" under it, or raise ${maxCharsName}`,
+        );
+      }
+      args.max_chars = budget;
     }
     // The reply as sent: Python returns the dict unchecked too.
     return (await this.callToolChecked("recall", args)) as RecallResponse;

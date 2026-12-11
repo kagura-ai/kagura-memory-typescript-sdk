@@ -24,6 +24,14 @@ function registered(): Map<string, Command | CommandGroup> {
  */
 const NEWER_THAN_ORACLE = ["workspace list"];
 
+/**
+ * Option ranges changed after Python 0.44.0, by `<command> <option name>`:
+ * recall's `--max-chars` takes 2000 from memory-cloud v0.202.0 (#178).
+ */
+const RANGES_NEWER_THAN_ORACLE: Record<string, { min: number; max: number; integer: boolean }> = {
+  "recall max_chars": { min: 2000, max: 100000, integer: true },
+};
+
 describe("every CLI help page against Python 0.44.0 / Click 8.3.3 (#111)", () => {
   const commands = registered();
   it("covers every registered command and every documented exception", () => {
@@ -56,7 +64,9 @@ describe("every CLI help page against Python 0.44.0 / Click 8.3.3 (#111)", () =>
 
     const entry = commands.get(page.path)!;
     if (isGroup(entry)) return;
-    for (const option of page.options.filter(option => option.range !== null)) {
+    for (const oracleOption of page.options.filter(option => option.range !== null)) {
+      const newer = RANGES_NEWER_THAN_ORACLE[`${page.path} ${oracleOption.name}`];
+      const option = newer === undefined ? oracleOption : { ...oracleOption, range: newer };
       const flag = entry.spec.flags.find(flag => option.forms.includes(`--${flag.name}`) ||
         (flag.short !== undefined && option.forms.includes(`-${flag.short}`)));
       expect(flag, option.name).toBeDefined();
