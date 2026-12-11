@@ -1,10 +1,8 @@
 # SDK ↔ memory-cloud Compatibility
 
-## Unreleased
+## 0.26.0
 
-**Min memory-cloud:** 0.75.0 — follows memory-cloud **0.200.0** (unreleased
-when this was written;
-[#175](https://github.com/kagura-ai/kagura-memory-typescript-sdk/issues/175)).
+**Min memory-cloud:** 0.75.0 — checked against memory-cloud up to **0.200.0** (parity target: the Python SDK and CLI 0.44.0, checked up to 0.142.0; the new surface follows memory-cloud's own contract at 0.200.0; [#175](https://github.com/kagura-ai/kagura-memory-typescript-sdk/issues/175)).
 
 Per-surface floor: **0.200.0** `RecallOptions.semanticWeight` /
 `bm25Weight`, `recall --semantic-weight` / `--bm25-weight`,
