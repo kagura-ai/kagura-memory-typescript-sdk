@@ -12,6 +12,12 @@ import { pyRepr } from "./python.js";
 
 /** The smallest `max_chars` a budgeted tool accepts (server `parse_max_chars`). */
 export const MAX_CHARS_MIN = 10_000;
+/**
+ * recall's own smallest `max_chars` (memory-cloud v0.202.0+, server
+ * `RECALL_MIN_MAX_CHARS`, memory-cloud#3155); `verbosity: "full"` still
+ * needs {@link MAX_CHARS_MIN}. Every other tool keeps `MAX_CHARS_MIN`.
+ */
+export const RECALL_MAX_CHARS_MIN = 2_000;
 /** The largest `max_chars` a budgeted tool accepts. */
 export const MAX_CHARS_MAX = 100_000;
 /** recall's largest `full` (server `RECALL_MAX_FULL`, recall's own `k` limit). */
@@ -46,9 +52,11 @@ export function validateIntRange(name: string, value: unknown, lo: number, hi?: 
 
 /**
  * Refuse a response budget the server would refuse: `maxChars` on
- * `recall`, `loadPinned`, `loadGuardrails`, `getAgentBootstrap` /
- * `AgentsClient.bootstrap` and `getState` in list mode is characters of
- * the reply, not tokens, an integer in [10,000, 100,000].
+ * `loadPinned`, `loadGuardrails`, `getAgentBootstrap` /
+ * `AgentsClient.bootstrap`, `getState` in list mode and the other budgeted
+ * tools is characters of the reply, not tokens, an integer in
+ * [10,000, 100,000]. `recall` (from {@link RECALL_MAX_CHARS_MIN}) and
+ * `bootstrap` (from 2,000) check their own floors.
  *
  * @throws Error if `value` is not an integer in that range.
  */

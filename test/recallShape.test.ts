@@ -200,8 +200,8 @@ describe("recall({ verbosity, full, maxChars })", () => {
   });
 
   it.each([
-    [{ verbosity: "verbose" }, "verbosity must be 'compact' or 'full', got 'verbose'"],
-    [{ verbosity: "FULL" }, "verbosity must be 'compact' or 'full', got 'FULL'"],
+    [{ verbosity: "verbose" }, "verbosity must be 'compact', 'minimal' or 'full', got 'verbose'"],
+    [{ verbosity: "FULL" }, "verbosity must be 'compact', 'minimal' or 'full', got 'FULL'"],
     [{ full: -1 }, "full must be an integer between 0 and 100, got -1"],
     [{ full: 101 }, "full must be an integer between 0 and 100, got 101"],
     // A boolean is not an integer here, as on the server (`type(x) is int`).
@@ -209,11 +209,12 @@ describe("recall({ verbosity, full, maxChars })", () => {
     [{ full: 1.5 }, "full must be an integer between 0 and 100, got 1.5"],
     [{ full: "3" }, "full must be an integer between 0 and 100, got '3'"],
     [{ full: Number.NaN }, "full must be an integer between 0 and 100, got nan"],
-    [{ maxChars: 9_999 }, "maxChars must be an integer between 10000 and 100000, got 9999"],
-    [{ maxChars: 100_001 }, "maxChars must be an integer between 10000 and 100000, got 100001"],
-    [{ maxChars: true }, "maxChars must be an integer between 10000 and 100000, got True"],
-    [{ maxChars: "20000" }, "maxChars must be an integer between 10000 and 100000, got '20000'"],
-    [{ maxChars: Infinity }, "maxChars must be an integer between 10000 and 100000, got inf"],
+    // recall's own floor, 2,000 (memory-cloud v0.202.0, #178).
+    [{ maxChars: 1_999 }, "maxChars must be an integer between 2000 and 100000, got 1999"],
+    [{ maxChars: 100_001 }, "maxChars must be an integer between 2000 and 100000, got 100001"],
+    [{ maxChars: true }, "maxChars must be an integer between 2000 and 100000, got True"],
+    [{ maxChars: "20000" }, "maxChars must be an integer between 2000 and 100000, got '20000'"],
+    [{ maxChars: Infinity }, "maxChars must be an integer between 2000 and 100000, got inf"],
   ])("refuses %o before any request", async (shape, message) => {
     const { server, client } = wired();
     const options = { contextId: CTX, query: "deploy", ...(shape as Record<string, unknown>) };
