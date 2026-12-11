@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-12-11
+
 Follows memory-cloud 0.202.0 (the minimal recall reply and recall's own
 2,000-character budget floor, memory-cloud#3155) (#178).
 
@@ -4026,7 +4028,8 @@ Initial release — a TypeScript port of the
 - Dual ESM + CJS builds with bundled `.d.ts`; zero runtime dependencies;
   Node.js >= 18.
 
-[Unreleased]: https://github.com/kagura-ai/kagura-memory-typescript-sdk/compare/v0.26.0...HEAD
+[Unreleased]: https://github.com/kagura-ai/kagura-memory-typescript-sdk/compare/v0.27.0...HEAD
+[0.27.0]: https://github.com/kagura-ai/kagura-memory-typescript-sdk/compare/v0.26.0...v0.27.0
 [0.26.0]: https://github.com/kagura-ai/kagura-memory-typescript-sdk/compare/v0.25.0...v0.26.0
 [0.25.0]: https://github.com/kagura-ai/kagura-memory-typescript-sdk/compare/v0.24.0...v0.25.0
 [0.24.0]: https://github.com/kagura-ai/kagura-memory-typescript-sdk/compare/v0.23.0...v0.24.0
