@@ -15,7 +15,8 @@ export const MAX_CHARS_MIN = 10_000;
 /**
  * recall's own smallest `max_chars` (memory-cloud v0.202.0+, server
  * `RECALL_MIN_MAX_CHARS`, memory-cloud#3155); `verbosity: "full"` still
- * needs {@link MAX_CHARS_MIN}. Every other tool keeps `MAX_CHARS_MIN`.
+ * needs {@link MAX_CHARS_MIN}. The other budgeted calls keep `MAX_CHARS_MIN` (`bootstrap`'s index format has
+ * its own 2,000 floor).
  */
 export const RECALL_MAX_CHARS_MIN = 2_000;
 /** The largest `max_chars` a budgeted tool accepts. */

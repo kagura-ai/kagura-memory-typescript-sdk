@@ -2,8 +2,8 @@
 
 ## Unreleased
 
-**Min memory-cloud:** 0.75.0 — follows memory-cloud **0.202.0** (unreleased
-when this was written;
+**Min memory-cloud:** 0.75.0 — follows memory-cloud **0.202.0** (released
+2026-12-11;
 [#178](https://github.com/kagura-ai/kagura-memory-typescript-sdk/issues/178)).
 
 Per-surface floor: **0.202.0** `RecallOptions.verbosity: "minimal"`,
@@ -13,7 +13,7 @@ Per-surface floor: **0.202.0** `RecallOptions.verbosity: "minimal"`,
 | Server | Change | This SDK |
 |---|---|---|
 | 0.202.0 | MCP `recall` takes `verbosity="minimal"`: compact rows without `score` / `importance` / `created_at` / `updated_at`, `confidence` as `{level}` only, no `context_*` / `related_tags` / `hint`, `user_facts` rows without content ([memory-cloud#3155](https://github.com/kagura-ai/memory-cloud/issues/3155)) | `RecallVerbosity` `"minimal"`; `RecallResult.importance` / `score` and `RecallConfidence.result_count` / `rationale` optional; `recall --verbosity minimal` |
-| 0.202.0 | MCP `recall` `max_chars` takes 2,000–100,000 (every other tool keeps 10,000); `verbosity="full"` under 10,000, asked for or the deployment default, is a `validation_error` ([memory-cloud#3155](https://github.com/kagura-ai/memory-cloud/issues/3155)) | `recall` `maxChars` checked against 2,000–100,000, explicit `verbosity: "full"` under 10,000 refused before any request; other methods keep 10,000; `recall --max-chars` 2000–100000 |
+| 0.202.0 | MCP `recall` `max_chars` takes 2,000–100,000 (the other budgeted tools keep 10,000; `bootstrap`'s index format has its own 2,000 floor); `verbosity="full"` under 10,000, asked for or the deployment default, is a `validation_error` ([memory-cloud#3155](https://github.com/kagura-ai/memory-cloud/issues/3155)) | `recall` `maxChars` checked against 2,000–100,000, explicit `verbosity: "full"` under 10,000 refused before any request; the other budgeted methods keep 10,000 (`bootstrap` has its own 2,000 floor); `recall --max-chars` 2000–100000 |
 | 0.202.0 | at a small `max_chars` the recall reply drops `related_tags`, `hint`, `explore_hints`, `user_facts` (in that order) and keeps the top row ([memory-cloud#3155](https://github.com/kagura-ai/memory-cloud/issues/3155)) | pass through (documented on `RecallResponse`) |
 
 A server before 0.202.0 refuses `verbosity="minimal"` and a `max_chars`

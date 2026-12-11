@@ -29,8 +29,8 @@ Follows memory-cloud 0.202.0 (the minimal recall reply and recall's own
 ### Changed
 
 - `recall`'s `maxChars` takes 2,000–100,000 (memory-cloud v0.202.0 or
-  later, memory-cloud#3155, #178); every other budgeted call keeps
-  10,000–100,000. `verbosity: "full"` with a `maxChars` under 10,000 now
+  later, memory-cloud#3155, #178); the other budgeted calls keep
+  10,000–100,000 (`bootstrap`'s index format has its own 2,000 floor). `verbosity: "full"` with a `maxChars` under 10,000 now
   throws before any request (`verbosity="full" needs maxChars of at least
   10000; pass verbosity="compact" or "minimal" under it, or raise maxChars`,
   the Python SDK's words); with
