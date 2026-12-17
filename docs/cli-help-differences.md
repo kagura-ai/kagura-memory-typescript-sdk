@@ -25,6 +25,7 @@ The audit test also checks that no registered command escapes this comparison.
 | `auth revoke-key` | Usage/description wording. |
 | `auth status` | Usage/description wording. |
 | `auth token` | Usage/description wording. |
+| `bootstrap` | option text, metavar, default wording, or switch grouping: `--notices off` (python-sdk#349, #181). |
 | `changes` | Usage/description wording, and option text: `--kinds TEXT` names `restored` outside `--session-id` / `--by-me` (memory-cloud#3216, #181). |
 | `context list` | Usage/description wording; option text, metavar, default wording, or switch grouping: `--workspace-id TEXT` (#154). |
 | `context search-config` | Usage/description wording; option text, metavar, default wording, or switch grouping: `--fusion [auto\|rrf\|weighted]` (#154), `--user-facts-lane`, `--no-user-facts-lane` (memory-cloud#3014), `--user-fact-mark [auto\|off]` (memory-cloud#3095, #166), `--rerank`, `--no-rerank`, `--content-chunks`, `--no-content-chunks`, `--rerank / --no-rerank`, `--content-chunks / --no-content-chunks`; `--llm-selector / --no-llm-selector` removed (memory-cloud#3077, #162). |
@@ -123,6 +124,11 @@ example are fixed in the exception fixture.
 newer than the oracle: the audit test lists it as newer and checks its page
 against the exception fixture, and the root page lists it. `forget`'s first
 paragraph names it.
+
+`bootstrap --notices off` (memory-cloud v0.161.0+, python-sdk#349, #181) puts
+`?notices=off` on the MCP URL of that one call, whichever credential source
+resolved it; the option is newer than the oracle, and the page is fixed in the
+exception fixture.
 
 `changes`' description and `--kinds` help name the `restored` kind, which
 memory-cloud v0.208.0 (#3216) lists outside `--session-id` / `--by-me` too;

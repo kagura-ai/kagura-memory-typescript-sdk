@@ -198,10 +198,12 @@ npx kagura-memory context search-config CTX_UUID --fusion rrf   # hybrid fusion:
 npx kagura-memory context search-config CTX_UUID --user-facts-lane   # recall also returns user_facts (v0.184.0+)
 npx kagura-memory workspace list   # your workspaces; then context list --workspace-id WS_UUID (v0.177.0+)
 npx kagura-memory bootstrap --since 7d --format index --max-chars 5000   # open a session (v0.93.0+; index/--max-chars < 10000 v0.115.0+)
+npx kagura-memory bootstrap --notices off   # a cron job or CI step: no service notices used up (v0.161.0+)
 npx kagura-memory changes 2026-11-04T09:00:00Z --by-me   # what you wrote since then (v0.93.0+; --by-me v0.114.0+)
 npx kagura-memory list --filters '{"type": "task", "details.status": "open"}' --order-by created_at   # exact filters, a total, no ranking
 npx kagura-memory list --filters '{"event_after": "2026-10-01", "event_before": "2026-11-01"}' --order-by event_start   # by the event's own date (v0.152.0+)
 npx kagura-memory forget --ids "$ID1,$ID2"   # one row per id: deleted / skipped / error (v0.117.0+)
+npx kagura-memory restore MEM_UUID   # bring back a memory forget deleted, wherever it lives (v0.208.0+)
 npx kagura-memory measure record <context-id> weight_kg 71.5 --unit kg
 npx kagura-memory setup codex --dry-run   # show the command and the entry; change nothing
 npx kagura-memory setup claude --add-tools explore --context <context-id>   # ?add_tools= (v0.129.0+), ?context= (v0.114.0+)
@@ -2083,7 +2085,12 @@ for (const notice of session.notices?.items ?? []) {
 
 `kagura-memory bootstrap` uses the person's own API key or OAuth token, so it
 gets the notices and prints the block, in the server's position (right after
-`status`); a reply without it prints what earlier releases printed. The block
+`status`); a reply without it prints what earlier releases printed. A
+headless run (a cron job, a CI step) should pass `--notices off`
+(memory-cloud v0.161.0+): it puts `?notices=off` on the MCP URL of that one
+call, whichever credential source resolved it (`KAGURA_API_KEY`, an OAuth
+profile or `.kagura.json`), and stores it nowhere; any value but `off` is a
+usage error (exit 2) before any request. The block
 is read fail-open, as `plan_headroom` is: a notice without a readable `text`
 is dropped from `items`; an `id`, `published_at` or `expires_at` that is
 absent or unreadable is `null` and the notice is kept, since the server has

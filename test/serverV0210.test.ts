@@ -9,6 +9,10 @@
  *   (`quota_exceeded`). An older server answers `unknown_tool`.
  */
 
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+
 import { describe, expect, it } from "vitest";
 
 import {
@@ -32,7 +36,9 @@ import {
 } from "../src/index.js";
 import { pythonOptionNames } from "../src/client.js";
 import { runCli, type CliDeps } from "../src/cli/run.js";
-import type { KaguraConfig } from "../src/config.js";
+import type { ResolveAuthOptions } from "../src/auth/resolve.js";
+import type { ResolvedAuth } from "../src/auth/types.js";
+import { loadConfig, type KaguraConfig } from "../src/config.js";
 import { diagnosticBodies } from "./cli/diagnostics.js";
 import { FakeServer, makeClient } from "./fakeServer.js";
 
@@ -764,5 +770,102 @@ describe("write lints (v0.207.0 – v0.209.0)", () => {
       details: { event_phrase: "来週末" },
       observed_at: "2026-12-17",
     });
+  });
+});
+
+describe("kagura-memory bootstrap --notices off (python-sdk#349)", () => {
+  const BOOT = { status: "success", context: { id: CTX, name: "dev" }, components: {} };
+
+  /** A run whose credential chain resolves to `resolved`, recording what it was asked. */
+  function noticesRun(config: KaguraConfig, resolved: ResolvedAuth | Error) {
+    const h = cli(config);
+    h.server.toolResults.bootstrap = BOOT;
+    const asked: ResolveAuthOptions[] = [];
+    (h.deps as unknown as { resolveAuth: (o: ResolveAuthOptions) => ResolvedAuth }).resolveAuth = (o) => {
+      asked.push(o);
+      if (resolved instanceof Error) throw resolved;
+      return resolved;
+    };
+    return { ...h, asked };
+  }
+
+  /** The URL of every MCP request the run sent. */
+  const urls = (server: FakeServer) => [...new Set(server.requests.map((r) => r.url))];
+
+  it("puts notices=off on a .kagura.json key's own URL", async () => {
+    const config = { api_key: "k-file", mcp_url: "https://file.test/mcp", context_id: CTX };
+    const h = noticesRun(config, {
+      kind: "static",
+      apiKey: "k-file",
+      mcpUrl: "https://file.test/mcp",
+      source: "explicit",
+    });
+    expect(await runCli(["bootstrap", "--notices", "off"], h.deps)).toBe(0);
+    expect(h.asked).toEqual([{ apiKey: "k-file", mcpUrl: "https://file.test/mcp", profile: null }]);
+    expect(h.options).toEqual([{ apiKey: "k-file", mcpUrl: "https://file.test/mcp?notices=off" }]);
+    expect(urls(h.server)).toEqual(["https://file.test/mcp?notices=off"]);
+    expect(h.server.toolCallArgs()).toEqual({ context_id: CTX });
+  });
+
+  it("puts notices=off on the KAGURA_API_KEY source's URL", async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "kagura-notices-"));
+    try {
+      const config = loadConfig({
+        cwd: tmp,
+        home: tmp,
+        env: { KAGURA_API_KEY: "k-env", KAGURA_MCP_URL: "https://env.test/mcp", KAGURA_CONTEXT_ID: CTX },
+      });
+      const h = noticesRun(config, { kind: "static", apiKey: "k-env", mcpUrl: "https://env.test/mcp/", source: "env" });
+      expect(await runCli(["bootstrap", "--notices", "OFF "], h.deps)).toBe(0);
+      // An environment fallback forwards no options, so the chain decides.
+      expect(h.asked).toEqual([{ apiKey: null, mcpUrl: null, profile: null }]);
+      expect(h.options).toEqual([{ mcpUrl: "https://env.test/mcp?notices=off" }]);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("puts notices=off on an OAuth profile's URL, keeping its query", async () => {
+    const h = noticesRun(
+      { context_id: CTX },
+      {
+        kind: "oauth",
+        oauth: { getAuthHeader: async () => "Bearer t" },
+        mcpUrl: "https://oauth.test/mcp/w/ws-1?profile=core&notices=on",
+        workspaceId: "ws-1",
+      },
+    );
+    expect(await runCli(["bootstrap", "--notices", "off", "--since", "1d"], h.deps)).toBe(0);
+    expect(h.options).toEqual([{ mcpUrl: "https://oauth.test/mcp/w/ws-1?profile=core&notices=off" }]);
+  });
+
+  it("changes nothing without the option", async () => {
+    const h = noticesRun({ api_key: "k", context_id: CTX }, new Error("not called"));
+    expect(await runCli(["bootstrap"], h.deps)).toBe(0);
+    expect(h.asked).toEqual([]);
+    expect(h.options).toEqual([{ apiKey: "k" }]);
+  });
+
+  it("refuses another value before any request (exit 2)", async () => {
+    const h = noticesRun({ api_key: "k", context_id: CTX }, new Error("not called"));
+    expect(await runCli(["bootstrap", "--notices", "on"], h.deps)).toBe(2);
+    expect(diagnosticBodies(h.err)).toContain("Error: Invalid value for '--notices': notices must be 'off', got 'on'");
+    expect(h.asked).toEqual([]);
+    expect(h.server.requests).toHaveLength(0);
+  });
+
+  it("reports a credential chain that resolves nothing (exit 1)", async () => {
+    const h = noticesRun({ context_id: CTX }, new Error("No credentials found."));
+    expect(await runCli(["bootstrap", "--notices", "off"], h.deps)).toBe(1);
+    expect(h.err.join("\n")).toContain("No credentials found.");
+    expect(h.server.requests).toHaveLength(0);
+  });
+
+  it("documents the option in --help", async () => {
+    const h = cli();
+    expect(await runCli(["bootstrap", "--help"], h.deps)).toBe(0);
+    const text = h.out.join("\n").replace(/\s+/g, " ");
+    expect(text).toContain("--notices off");
+    expect(text).toContain("server v0.161.0+");
   });
 });

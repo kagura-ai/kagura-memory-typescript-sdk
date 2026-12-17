@@ -11,6 +11,7 @@ import type { resolveAuth as resolveAuthImpl } from "../auth/resolve.js";
 import type { ResolvedAuth } from "../auth/types.js";
 import type { KaguraClient, KaguraClientOptions } from "../client.js";
 import { isEnvFallbackConfig, loadConfig as loadConfigImpl, type KaguraConfig } from "../config.js";
+import { mcpUrlWithQuery, type McpUrlQuery } from "../http.js";
 import type { FilesClient } from "../filesClient.js";
 import type { MemoryClient } from "../memoryClient.js";
 import type { ResourceClient } from "../resourceClient.js";
@@ -187,6 +188,40 @@ export interface RunClientCommandOptions {
    * (or an empty string) prints nothing.
    */
   footer?: (result: unknown) => string | null;
+  /**
+   * Endpoint query to set on the MCP URL of this one call (`bootstrap
+   * --notices off`): the credential chain is resolved first, as the client
+   * would resolve it, and the client is then built with that source's own
+   * URL plus this query ({@link mcpUrlWithQuery}), whichever source won.
+   * Nothing is stored.
+   */
+  mcpQuery?: McpUrlQuery;
+}
+
+/**
+ * {@link mcpOptions} with `query` set on the MCP URL the credential chain
+ * resolves for them — the same source, key and URL the client would pick.
+ *
+ * @throws CliError with the resolver's message when no credential resolves.
+ */
+function withMcpQuery(
+  ctx: ClientCommandContext,
+  options: KaguraClientOptions,
+  query: McpUrlQuery,
+): KaguraClientOptions {
+  let resolved: ResolvedAuth;
+  try {
+    resolved = ctx.resolveAuth({
+      apiKey: options.apiKey ?? null,
+      mcpUrl: options.mcpUrl ?? null,
+      profile: null,
+    });
+  } catch (e) {
+    throw new CliError(excMessage(e));
+  }
+  // The client strips trailing slashes before it uses a URL; strip them
+  // before the query goes on, so `…/mcp/` reads `…/mcp?notices=off`.
+  return { ...options, mcpUrl: mcpUrlWithQuery(resolved.mcpUrl.replace(/\/+$/, ""), query) };
 }
 
 /**
@@ -211,7 +246,8 @@ export async function runClientCommand(
     options.needsContext ?? true,
   );
 
-  const client = ctx.makeClient(mcpOptions(config));
+  const base = mcpOptions(config);
+  const client = ctx.makeClient(options.mcpQuery ? withMcpQuery(ctx, base, options.mcpQuery) : base);
   try {
     const result = await operation(client, resolvedContext);
     ctx.write((options.format ?? formatJson)(result));
