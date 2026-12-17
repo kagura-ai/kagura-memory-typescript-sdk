@@ -73,7 +73,8 @@ changes type.
   `supersedes_shorter` and `event_unresolved`, and Japanese
   `details.event_phrase` (v0.208.0, memory-cloud#3213).
 - The compatibility record is checked against memory-cloud up to 0.210.0;
-  the `core` tool profile lists 22 tools from 0.208.0. The admin, audit,
+  the `core` tool profile lists 22 tools from 0.208.0, and `?profile=full`
+  74 on 0.210.0. The admin, audit,
   sign-in and passkey routes of 0.203.0 – 0.210.0 are not wrapped.
 
 ## [0.27.0] - 2026-12-11
