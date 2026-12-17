@@ -3417,6 +3417,36 @@ export interface ForgetBatchResult extends ContextEcho {
 }
 
 /**
+ * Reply of the `restore_memory` MCP tool (memory-cloud v0.208.0+,
+ * memory-cloud#3216), from `KaguraClient.restoreMemory`.
+ *
+ * `restored` is `true` when the memory came back and `false` when it was
+ * not deleted (nothing changed): a normal reply, not an error. `version` is
+ * the memory's version after the call and `embedding_status` its
+ * embedding state (`pending` until a restored memory is re-embedded, which
+ * is when `recall` finds it again). `edges_restored` is always `false`: the
+ * graph edges the delete removed stay removed, and `note` says what that
+ * means for `supersedes` links; on a restore `help` names the
+ * `createEdge` call that relinks them. `session_id` comes with a session.
+ * Of the context echo, `restore_memory` sends `context_id` and
+ * `context_name` only: the context the memory lives in. Keys a newer
+ * server adds pass through.
+ */
+export interface RestoreMemoryResult extends ContextEcho {
+  /** @default "success" */
+  status?: string;
+  restored: boolean;
+  memory_id: string;
+  version: number;
+  embedding_status: string;
+  /** Always `false` on memory-cloud 0.208.0 – 0.210.0. @default false */
+  edges_restored?: boolean;
+  note: string;
+  help?: string | null;
+  session_id?: string | null;
+}
+
+/**
  * Reply of the `describe_tools` MCP tool (memory-cloud v0.93.0+, #1849),
  * from `KaguraClient.describeTools`.
  *

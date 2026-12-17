@@ -1370,6 +1370,27 @@ export const FORGET_BATCH_RESULT: Model = {
   ],
 };
 
+/**
+ * A `restore_memory` reply (memory-cloud v0.208.0+, #3216), with the
+ * server's own `RestoreMemoryResponse` fields: what the server always sends
+ * is required, `edges_restored` defaults to `false` as there.
+ */
+export const RESTORE_MEMORY_RESULT: Model = {
+  name: "RestoreMemoryResult",
+  fields: [
+    ...CONTEXT_ECHO_FIELDS,
+    optional("status", "str", "success"),
+    required("restored", "bool"),
+    required("memory_id", "str"),
+    required("version", "int"),
+    required("embedding_status", "str"),
+    optional("edges_restored", "bool", false),
+    required("note", "str"),
+    optional("help", nullable("str")),
+    optional("session_id", nullable("str")),
+  ],
+};
+
 const ACCOUNT_WORKSPACE: Model = {
   name: "AccountWorkspace",
   fields: [

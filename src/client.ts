@@ -119,6 +119,7 @@ import type {
   ChangesSinceResponse,
   ForgetBatchResult,
   GuideResponse,
+  RestoreMemoryResult,
   ListMatchingResponse,
   ListOrderBy,
   RememberBatchResult,
@@ -141,6 +142,7 @@ import {
   PLAN_HEADROOM_NOTICE,
   readableEntries,
   REMEMBER_BATCH_RESULT,
+  RESTORE_MEMORY_RESULT,
   REVISIONS_PAGE,
   readablePairs,
   SERVICE_NOTICE,
@@ -1486,6 +1488,17 @@ export interface ForgetByIdsOptions {
   memoryId?: undefined;
   query?: undefined;
   k?: undefined;
+}
+
+export interface RestoreMemoryOptions {
+  /** UUID of the memory `forget` deleted. */
+  memoryId: string;
+  /**
+   * Restore it only if it is in this context — a filter, sent only when
+   * set. Omitted, the memory is found wherever it is: `forget` deletes by
+   * id in any context, so no default context is ever filled in.
+   */
+  contextId?: string;
 }
 
 export interface DescribeToolsOptions {
@@ -4842,10 +4855,13 @@ export class KaguraClient {
 
   /**
    * Soft-delete memories by a specific memoryId, a list of memoryIds or a
-   * search query. The rows are kept, but not restorable through the API,
-   * until the deployment's cleanup window passes
-   * (`CLEANUP_DELETED_MEMORIES_RETENTION_DAYS`, default 30 days; Sleep
-   * retention can purge sooner, and `0` turns the sweep off).
+   * search query. The rows are kept until the deployment's cleanup window
+   * passes (`CLEANUP_DELETED_MEMORIES_RETENTION_DAYS`, default 30 days;
+   * Sleep retention can purge sooner, and `0` turns the sweep off). Until
+   * then {@link restoreMemory} brings one back by its id (memory-cloud
+   * v0.208.0+, #3216), without its graph edges; an older server has no way
+   * back through the API. From v0.208.0 a reply that deleted something
+   * carries `help` naming `restore_memory`.
    *
    * The silent skip is per target, for a caller who may write to the
    * workspace: a target that caller may not delete, or one already gone,
@@ -4910,6 +4926,61 @@ export class KaguraClient {
       args.k = options.k ?? 10;
     }
     return this.callToolChecked("forget", args);
+  }
+
+  /**
+   * Bring back one memory {@link forget} deleted (memory-cloud v0.208.0+,
+   * memory-cloud#3216), until the deployment's cleanup purge removes it
+   * (`CLEANUP_DELETED_MEMORIES_RETENTION_DAYS`, 30 days by default).
+   *
+   * Calls the `restore_memory` MCP tool. The memory counts against the
+   * plan's memory limit again and is searchable once re-embedded. Its graph
+   * edges do not come back: an older memory it superseded shows in recall
+   * beside it again, as does this one if a newer memory superseded it;
+   * relink with `createEdge` (`help` names the call). `changesSince` lists
+   * the restore as a `restored` event.
+   *
+   * `contextId` is a filter, sent only when set: omitted, the memory is
+   * restored in whichever context it lives (the reply's `context_id` /
+   * `context_name` name it), since `forget` deletes by id in any context.
+   * No default context is ever filled in. `restored: false` means the
+   * memory was not deleted and nothing changed; it is a normal reply.
+   *
+   * The REST twin `POST /api/v1/memory/{memory_id}/restore` is not wrapped.
+   *
+   * @throws Error before any request if `memoryId` is not a non-empty
+   *   string.
+   * @throws KaguraNotFoundError for `memory_not_found`: no such memory, the
+   *   caller may not see or change it, it is outside the given `contextId`,
+   *   or the purge removed it (`changesSince` lists the ids `forget`
+   *   deleted, kind `forgotten`).
+   * @throws KaguraError with `code` `"not_restorable"` and
+   *   `details.reason`, the memory was removed another way:
+   *   `merged_by_sleep` (undo the Sleep run with {@link rollbackSleepRun}),
+   *   `resource_row`, `author_erased`, `rolled_back` (by
+   *   {@link rollbackSession}), `replaced` (a newer memory with the same
+   *   `external_id`), `turn_not_private` or `not_forgotten`.
+   * @throws KaguraQuotaError at the plan's memory limit (`quotaType`
+   *   `memories`).
+   * @throws KaguraPermissionError for a workspace viewer, or a tool
+   *   guardrail below context editor.
+   * @throws KaguraError with `code` `"unknown_tool"` on a server before
+   *   v0.208.0, which has no such tool.
+   * @throws KaguraResponseError when the reply does not match the model
+   *   (`operation` `"restore_memory"`).
+   */
+  async restoreMemory(options: RestoreMemoryOptions): Promise<RestoreMemoryResult> {
+    const memoryId: unknown = options.memoryId;
+    if (typeof memoryId !== "string" || !memoryId.trim()) {
+      throw new Error(`${optionLabel(options, "memoryId")} must be a non-empty string`);
+    }
+    const args: Record<string, unknown> = { memory_id: memoryId };
+    if (isSet(options.contextId)) {
+      args.context_id = options.contextId;
+    }
+    const result = await this.callToolChecked("restore_memory", args);
+    const read = readModel(result, RESTORE_MEMORY_RESULT, "restore_memory");
+    return retainModelDump(result, RESTORE_MEMORY_RESULT, read) as unknown as RestoreMemoryResult;
   }
 
   /**
