@@ -114,23 +114,41 @@ describe("restoreMemory (v0.208.0)", () => {
     expect(reply.help).toBeUndefined();
   });
 
-  it.each([undefined, "", "   ", 7])(
-    "refuses memoryId %o before any request",
+  it.each([undefined, null, 7, [MEM_A]])(
+    "refuses a memoryId %o that is not a string before any request",
     async (memoryId) => {
       const { server, client } = wired();
       const bad = { memoryId } as unknown as RestoreMemoryOptions;
-      await expect(client.restoreMemory(bad)).rejects.toThrow(
-        "memoryId must be a non-empty string",
+      await expect(client.restoreMemory(bad)).rejects.toThrow(/^memoryId must be a string, got /);
+      expect(server.requests).toHaveLength(0);
+    },
+  );
+
+  // As forget({ memoryIds }) and Python's restore_memory: the server parses
+  // the id as a UUID (invalid_memory_id_format), so a non-UUID never leaves.
+  it.each(["", "   ", "abc", "abc-123-def", `${MEM_A}0`])(
+    "refuses memoryId %o that is not a UUID before any request",
+    async (memoryId) => {
+      const { server, client } = wired();
+      await expect(client.restoreMemory({ memoryId })).rejects.toThrow(
+        `memoryId is not a memory UUID: ${JSON.stringify(memoryId)}`,
       );
       expect(server.requests).toHaveLength(0);
     },
   );
 
+  it("sends a UUID spelled another way as given", async () => {
+    const { server, client } = wired(RESTORED);
+    const braced = `{${MEM_A.toUpperCase()}}`;
+    await client.restoreMemory({ memoryId: braced });
+    expect(server.toolCallArgs()).toEqual({ memory_id: braced });
+  });
+
   it("names memory_id under pythonOptionNames", async () => {
     const { client } = wired();
     await expect(
-      client.restoreMemory(pythonOptionNames({ memoryId: "" })),
-    ).rejects.toThrow("memory_id must be a non-empty string");
+      client.restoreMemory(pythonOptionNames({ memoryId: "abc" })),
+    ).rejects.toThrow('memory_id is not a memory UUID: "abc"');
   });
 
   it("throws KaguraNotFoundError for memory_not_found", async () => {

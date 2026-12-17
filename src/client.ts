@@ -4975,8 +4975,8 @@ export class KaguraClient {
    *
    * The REST twin `POST /api/v1/memory/{memory_id}/restore` is not wrapped.
    *
-   * @throws Error before any request if `memoryId` is not a non-empty
-   *   string.
+   * @throws Error before any request if `memoryId` is not a string or not a
+   *   UUID (as `forget({ memoryIds })` checks each id). It is sent as given.
    * @throws KaguraNotFoundError for `memory_not_found`: no such memory, the
    *   caller may not see or change it, it is outside the given `contextId`,
    *   or the purge removed it (`changesSince` lists the ids `forget`
@@ -4998,8 +4998,16 @@ export class KaguraClient {
    */
   async restoreMemory(options: RestoreMemoryOptions): Promise<RestoreMemoryResult> {
     const memoryId: unknown = options.memoryId;
-    if (typeof memoryId !== "string" || !memoryId.trim()) {
-      throw new Error(`${optionLabel(options, "memoryId")} must be a non-empty string`);
+    const name = optionLabel(options, "memoryId");
+    if (typeof memoryId !== "string") {
+      throw new Error(`${name} must be a string, got ${memoryId === null ? "null" : typeof memoryId}`);
+    }
+    // As forget({ memoryIds }): the server parses it as a UUID
+    // (invalid_memory_id_format). Sent as given.
+    try {
+      parseUuid(memoryId);
+    } catch {
+      throw new Error(`${name} is not a memory UUID: ${JSON.stringify(memoryId)}`);
     }
     const args: Record<string, unknown> = { memory_id: memoryId };
     if (isSet(options.contextId)) {

@@ -22,7 +22,8 @@ changes type.
   context the memory lives in). `contextId` is a filter, sent only when set,
   and never filled from a default context: `forget` deletes by id in any
   context. `restored: false` (the memory was not deleted) is a normal
-  reply. A blank `memoryId` throws before any request. Refusals use the
+  reply. A `memoryId` that is not a UUID throws before any request, as
+  `forget({ memoryIds })` checks each id; it is sent as given. Refusals use the
   existing classes: `KaguraNotFoundError` for `memory_not_found`, a plain
   `KaguraError` with `code` `not_restorable` and `details.reason`
   (`merged_by_sleep`, `resource_row`, `author_erased`, `rolled_back`,
