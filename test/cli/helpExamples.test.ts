@@ -150,6 +150,12 @@ const PYTHON_EXAMPLES: ReadonlyArray<readonly [string, readonly string[]]> = [
     "    kagura-memory forget -q \"outdated test data\" -k 5",
     "    kagura-memory forget -c dev -m \"memory-uuid\"",
   ]],
+  // memory-cloud v0.208.0 (#181).
+  ["restore", [
+    "  Examples:",
+    "    kagura-memory restore \"abc-123-def\"",
+    "    kagura-memory restore \"abc-123-def\" -c CTX_UUID",
+  ]],
   ["guardrails digest", [
     "  Examples:",
     "    kagura-memory guardrails digest CTX_UUID",

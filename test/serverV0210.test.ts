@@ -20,6 +20,9 @@ import {
   type RestoreMemoryResult,
 } from "../src/index.js";
 import { pythonOptionNames } from "../src/client.js";
+import { runCli, type CliDeps } from "../src/cli/run.js";
+import type { KaguraConfig } from "../src/config.js";
+import { diagnosticBodies } from "./cli/diagnostics.js";
 import { FakeServer, makeClient } from "./fakeServer.js";
 
 const CTX = "c0ffee00-0000-4000-8000-000000000002";
@@ -204,5 +207,109 @@ describe("restoreMemory (v0.208.0)", () => {
     const { client } = wired({ ...RESTORED, later: 1 });
     const reply = await client.restoreMemory({ memoryId: MEM_A });
     expect((reply as unknown as Record<string, unknown>).later).toBe(1);
+  });
+});
+
+/** A CLI run against a fake server, with a `.kagura.json` that names a default context. */
+function cli(config: KaguraConfig = { context_id: "ctx-default", api_key: "k" }) {
+  const out: string[] = [];
+  const err: string[] = [];
+  const server = new FakeServer();
+  const options: Record<string, unknown>[] = [];
+  const deps = {
+    write: (line: string) => void out.push(line),
+    writeError: (line: string) => void err.push(line),
+    loadConfig: () => config,
+    makeClient: (o: Record<string, unknown>) => {
+      options.push({ ...o });
+      return makeClient(server, o);
+    },
+  } as unknown as CliDeps;
+  return { out, err, server, deps, options };
+}
+
+describe("kagura-memory restore MEMORY_ID (v0.208.0)", () => {
+  it("sends memory_id alone, never the configured context", async () => {
+    const h = cli();
+    h.server.toolResults.restore_memory = RESTORED;
+    expect(await runCli(["restore", MEM_A], h.deps)).toBe(0);
+    expect(h.server.toolCallArgs()).toEqual({ memory_id: MEM_A });
+    expect(JSON.parse(h.out.join("\n"))).toEqual({
+      context_id: CTX,
+      context_name: "dev",
+      context_display_name: null,
+      context_is_private: null,
+      context_is_locked: null,
+      status: "success",
+      restored: true,
+      memory_id: MEM_A,
+      version: 4,
+      embedding_status: "pending",
+      edges_restored: false,
+      note: RESTORED.note,
+      help: RESTORED.help,
+      session_id: "mcp-session-1",
+    });
+    expect(h.err).toEqual([]);
+  });
+
+  it("runs without a .kagura.json context", async () => {
+    const h = cli({ api_key: "k" });
+    h.server.toolResults.restore_memory = NOT_DELETED;
+    expect(await runCli(["restore", MEM_A], h.deps)).toBe(0);
+    expect(JSON.parse(h.out.join("\n"))).toMatchObject({ restored: false, help: null });
+  });
+
+  it("sends --context-id as the filter", async () => {
+    const h = cli();
+    h.server.toolResults.restore_memory = RESTORED;
+    expect(await runCli(["restore", MEM_A, "-c", CTX], h.deps)).toBe(0);
+    expect(h.server.toolCallArgs()).toEqual({ memory_id: MEM_A, context_id: CTX });
+  });
+
+  it("treats an empty --context-id as absent", async () => {
+    const h = cli();
+    h.server.toolResults.restore_memory = RESTORED;
+    expect(await runCli(["restore", MEM_A, "--context-id", ""], h.deps)).toBe(0);
+    expect(h.server.toolCallArgs()).toEqual({ memory_id: MEM_A });
+  });
+
+  it("needs MEMORY_ID (exit 2)", async () => {
+    const h = cli();
+    expect(await runCli(["restore"], h.deps)).toBe(2);
+    expect(diagnosticBodies(h.err)).toContain("Error: Missing argument 'MEMORY_ID'.");
+    expect(h.server.requests).toHaveLength(0);
+  });
+
+  it("refuses a second argument (exit 2)", async () => {
+    const h = cli();
+    expect(await runCli(["restore", MEM_A, "extra"], h.deps)).toBe(2);
+    expect(h.server.requests).toHaveLength(0);
+  });
+
+  it("prints a refusal as forget does (exit 1)", async () => {
+    const h = cli();
+    h.server.toolResults.restore_memory = {
+      status: "error",
+      error: "not_restorable",
+      message: "This memory was removed by a session rollback, not by forget.",
+      reason: "rolled_back",
+    };
+    expect(await runCli(["restore", MEM_A], h.deps)).toBe(1);
+    expect(h.out).toEqual([]);
+    expect(h.err.join("\n")).toContain(
+      "restore_memory failed (not_restorable): This memory was removed by a session rollback, not by forget.",
+    );
+  });
+
+  it("is listed in the root help, and forget's help points to it", async () => {
+    const root = cli();
+    expect(await runCli(["--help"], root.deps)).toBe(0);
+    expect(root.out.join("\n")).toMatch(/^ {2}restore\s+Bring back one memory forget deleted \(server v0\.208\.0\+\)\.$/m);
+    const forget = cli();
+    expect(await runCli(["forget", "--help"], forget.deps)).toBe(0);
+    expect(forget.out.join("\n").replace(/\s+/g, " ")).toContain(
+      "kagura-memory restore MEMORY_ID brings one back (server v0.208.0+)",
+    );
   });
 });

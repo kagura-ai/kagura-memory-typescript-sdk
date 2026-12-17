@@ -1,6 +1,6 @@
 /**
  * The direct MCP tool commands — `remember`, `recall`, `reference`,
- * `forget`, `update-memory` and `explore`.
+ * `forget`, `restore`, `update-memory` and `explore`.
  *
  * Ported flag-for-flag from the Python CLI's `cli.py`. Two details are
  * easy to get wrong and are pinned by tests:
@@ -35,7 +35,10 @@ import { pyTruthy } from "../../python.js";
 import { MAX_CHARS_MAX, MAX_CHARS_MIN, RECALL_FULL_MAX, RECALL_MAX_CHARS_MIN } from "../../responseBudget.js";
 import { meetsMinimum } from "../../versionCheck.js";
 import { examples, requireArg, requireOption, rejectExtraArgs, type Command } from "../command.js";
+import { formatDumpsJson } from "../modelDump.js";
 import { formatJson } from "../output.js";
+import { modelDumpOf } from "../../modelDumpView.js";
+import { RESTORE_MEMORY_RESULT } from "../../pyModels.js";
 import {
   CliError,
   CliUsageError,
@@ -666,7 +669,8 @@ const forget: Command = {
   summary: "Delete memories (soft delete).",
   description:
     "  Deleted memories stay recoverable until the deployment's cleanup window\n" +
-    "  passes (CLEANUP_DELETED_MEMORIES_RETENTION_DAYS, 30 days by default).\n\n" +
+    "  passes (CLEANUP_DELETED_MEMORIES_RETENTION_DAYS, 30 days by default):\n" +
+    "  kagura-memory restore MEMORY_ID brings one back (server v0.208.0+).\n\n" +
     "  Use --memory-id for specific deletion, --ids for several specific memories\n" +
     "  in one call, or --query for bulk deletion. The server refuses --query while\n" +
     "  recall is degraded (keyword-only). --ids reports each id as deleted, skipped\n" +
@@ -715,6 +719,50 @@ const forget: Command = {
         ...(query !== undefined ? { query } : {}),
         k: k ?? 10,
       }),
+    );
+  },
+};
+
+/**
+ * `restore MEMORY_ID` (memory-cloud v0.208.0+, #3216): the MCP tool
+ * `restore_memory`, printed as the client's `RestoreMemoryResult` dump, with
+ * forget's error reporting. No default context: `forget` deletes by id in
+ * any context, so `--context-id` is a filter, sent only when given, and
+ * `.kagura.json`'s `context_id` is never read.
+ */
+const restore: Command = {
+  summary: "Bring back one memory forget deleted (server v0.208.0+).",
+  args: "MEMORY_ID",
+  description:
+    "  Restores the memory until the deployment's cleanup purge removes it (30 days\n" +
+    "  by default). No default context applies: without --context-id the memory is\n" +
+    "  restored wherever it lives, and the reply names that context. Graph edges do\n" +
+    "  not come back. restored: false means it was not deleted (nothing changed).\n\n" +
+    examples('restore "abc-123-def"', 'restore "abc-123-def" -c CTX_UUID'),
+  spec: {
+    flags: [
+      {
+        ...CONTEXT_ID,
+        help: "Only if the memory is in this context (no default from .kagura.json)",
+      },
+    ],
+  },
+  run: async (deps, args) => {
+    const memoryId = requireArg(args, 0, "MEMORY_ID");
+    rejectExtraArgs(args, 1);
+    // Python's `or`: an empty --context-id is no filter.
+    const contextId = args.values["context-id"] || undefined;
+    return runClientCommand(
+      deps,
+      undefined,
+      (client) =>
+        client.restoreMemory(
+          pythonOptionNames({ memoryId, ...(contextId !== undefined ? { contextId } : {}) }),
+        ),
+      {
+        needsContext: false,
+        format: (result) => formatDumpsJson(modelDumpOf(result, RESTORE_MEMORY_RESULT, "restore_memory")),
+      },
     );
   },
 };
@@ -1228,6 +1276,7 @@ export const MEMORY_COMMANDS: Record<string, Command> = {
   recall,
   reference,
   forget,
+  restore,
   "update-memory": updateMemory,
   explore,
 };

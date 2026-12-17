@@ -34,6 +34,7 @@ The audit test also checks that no registered command escapes this comparison.
 | `explore` | option text, metavar, default wording, or switch grouping: `-d, --depth INTEGER`, `-w, --min-weight FLOAT`. |
 | `files list` | option text, metavar, default wording, or switch grouping: `--scope [all\|workspace]`, `--binding-context-id TEXT`. |
 | `files upload` | Usage/description wording. |
+| `forget` | Usage/description wording: the first paragraph names `kagura-memory restore MEMORY_ID` (memory-cloud#3216, #181). |
 | `guardrails digest` | option text, metavar, default wording, or switch grouping: `--profile TEXT`. |
 | `ingest` | Python's optional URL/local-file ingest command is not implemented in this SDK; it is absent from the root list. |
 | `list` | option text, metavar, default wording, or switch grouping: `--order-by [updated_at\|created_at\|importance\|observed_at\|event_start]`, `--order-by [updated_at\|created_at\|importance\|observed_at]`. |
@@ -49,6 +50,7 @@ The audit test also checks that no registered command escapes this comparison.
 | `resource tokens list` | option text, metavar, default wording, or switch grouping: `-l, --limit INTEGER`. |
 | `resource tokens revoke` | Usage/description wording. |
 | `resource tokens update` | Usage/description wording; option text, metavar, default wording, or switch grouping: `-d, --description TEXT`, `-q, --quota INTEGER RANGE`, `-q, --quota INTEGER`. |
+| `restore` | Not in Python 0.44.0 (memory-cloud v0.208.0, #181); its complete output is fixed in the exception fixture. |
 | `secret` | Usage/description wording; subcommand list or summaries. |
 | `secret delete` | Usage/description wording; option text, metavar, default wording, or switch grouping: `-y, --yes`. |
 | `secret get` | option text, metavar, default wording, or switch grouping: `-o, --output FILE`, `--reveal`, `--version INTEGER`, `--profile TEXT`. |
@@ -115,6 +117,11 @@ fixed in the exception fixture.
 are the Python CLI's options of the same names (python-sdk #367), newer than
 the oracle; their help text, the description paragraph about them and the
 example are fixed in the exception fixture.
+
+`restore MEMORY_ID` (memory-cloud v0.208.0, memory-cloud#3216, #181) is
+newer than the oracle: the audit test lists it as newer and checks its page
+against the exception fixture, and the root page lists it. `forget`'s first
+paragraph names it.
 
 `recall --verbosity minimal` and recall's `--max-chars` from 2000
 (memory-cloud v0.202.0, #178) are newer than the oracle: the `--verbosity`
