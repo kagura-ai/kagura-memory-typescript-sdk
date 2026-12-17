@@ -3719,8 +3719,9 @@ export interface SessionRollbackBlocked {
  * Reply of the `rollback_session` MCP tool (memory-cloud v0.113.0+,
  * #2044), from `KaguraClient.rollbackSession`.
  *
- * `status` is `dry_run` (`plan` counts per action and `items` lists up to
- * 100 planned memories, `items_truncated` past that), or after a real run
+ * `status` is `dry_run` (`plan` counts per action, `blocked` among them
+ * from memory-cloud v0.209.0, and `items` lists up to 100 planned
+ * memories, `items_truncated` past that), or after a real run
  * `rolled_back` / `in_progress` (`remaining` events left: call again with
  * the same arguments), with `summary` for this call and `totals` for every
  * call of the rollback so far. From memory-cloud v0.209.0 (#3223) a real
