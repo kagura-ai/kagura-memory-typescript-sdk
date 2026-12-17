@@ -153,8 +153,8 @@ const PYTHON_EXAMPLES: ReadonlyArray<readonly [string, readonly string[]]> = [
   // memory-cloud v0.208.0 (#181).
   ["restore", [
     "  Examples:",
-    "    kagura-memory restore \"abc-123-def\"",
-    "    kagura-memory restore \"abc-123-def\" -c CTX_UUID",
+    "    kagura-memory restore MEMORY_UUID",
+    "    kagura-memory restore MEMORY_UUID -c CTX_UUID",
   ]],
   ["guardrails digest", [
     "  Examples:",

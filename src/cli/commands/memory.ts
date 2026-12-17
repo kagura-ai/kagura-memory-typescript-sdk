@@ -734,11 +734,12 @@ const restore: Command = {
   summary: "Bring back one memory forget deleted (server v0.208.0+).",
   args: "MEMORY_ID",
   description:
-    "  Restores the memory until the deployment's cleanup purge removes it (30 days\n" +
-    "  by default). No default context applies: without --context-id the memory is\n" +
-    "  restored wherever it lives, and the reply names that context. Graph edges do\n" +
-    "  not come back. restored: false means it was not deleted (nothing changed).\n\n" +
-    examples('restore "abc-123-def"', 'restore "abc-123-def" -c CTX_UUID'),
+    "  Brings back a memory that forget deleted, possible until the deployment's\n" +
+    "  cleanup purge removes the deleted memory (30 days by default). No default\n" +
+    "  context applies: without --context-id the memory is restored wherever it\n" +
+    "  lives, and the reply names that context. Graph edges do not come back.\n" +
+    "  restored: false means it was not deleted (nothing changed).\n\n" +
+    examples("restore MEMORY_UUID", "restore MEMORY_UUID -c CTX_UUID"),
   spec: {
     flags: [
       {
