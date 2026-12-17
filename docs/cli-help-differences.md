@@ -25,6 +25,7 @@ The audit test also checks that no registered command escapes this comparison.
 | `auth revoke-key` | Usage/description wording. |
 | `auth status` | Usage/description wording. |
 | `auth token` | Usage/description wording. |
+| `changes` | Usage/description wording, and option text: `--kinds TEXT` names `restored` outside `--session-id` / `--by-me` (memory-cloud#3216, #181). |
 | `context list` | Usage/description wording; option text, metavar, default wording, or switch grouping: `--workspace-id TEXT` (#154). |
 | `context search-config` | Usage/description wording; option text, metavar, default wording, or switch grouping: `--fusion [auto\|rrf\|weighted]` (#154), `--user-facts-lane`, `--no-user-facts-lane` (memory-cloud#3014), `--user-fact-mark [auto\|off]` (memory-cloud#3095, #166), `--rerank`, `--no-rerank`, `--content-chunks`, `--no-content-chunks`, `--rerank / --no-rerank`, `--content-chunks / --no-content-chunks`; `--llm-selector / --no-llm-selector` removed (memory-cloud#3077, #162). |
 | `context update` | option text, metavar, default wording, or switch grouping: `--lock`, `--unlock`, `--lock / --unlock`. |
@@ -122,6 +123,10 @@ example are fixed in the exception fixture.
 newer than the oracle: the audit test lists it as newer and checks its page
 against the exception fixture, and the root page lists it. `forget`'s first
 paragraph names it.
+
+`changes`' description and `--kinds` help name the `restored` kind, which
+memory-cloud v0.208.0 (#3216) lists outside `--session-id` / `--by-me` too;
+the page is fixed in the exception fixture.
 
 `recall --verbosity minimal` and recall's `--max-chars` from 2000
 (memory-cloud v0.202.0, #178) are newer than the oracle: the `--verbosity`

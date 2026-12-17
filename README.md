@@ -1892,7 +1892,7 @@ and returns it as sent.
 | Method | What it does |
 |--------|--------------|
 | `bootstrap` | Open a session on one context in one deterministic call (no recall): the `context` block, its tool `guardrails`, and the `pinned` / `upcoming` / `changes` lanes under `components`, each fail-soft (`degraded: true` when one failed). `since` (`"0d"`–`"999d"`, ISO 8601 or a `Date`; server default `"7d"`), `include`, `maxChars` (2,000–100,000) and `format`. `includeTurns` (memory-cloud v0.193.0+, sent only when set; an older server refuses it with `invalid_argument`) adds stored conversation turns to the `changes` lane, which leaves them out by default. From v0.193.0 the `context` block carries `store_turns` while the context stores turns ([Stored conversation turns](#stored-conversation-turns-memory-cloud-v01930)), read fail-open: a block the model cannot read is `null`, which means do not send. Not `getAgentBootstrap`, which rehydrates a registered agent. |
-| `changesSince` | The change log of a context in `[since, until)`, oldest first: `created`, `updated`, `superseded` (with `superseded_by`) and `forgotten` events, keyset-paged (`cursor: next_cursor` while `has_more`). `kinds`, `limit` (1-100), `sessionId` (v0.113.0+), `byMe` (v0.114.0+), `maxChars`, and `includeTurns` (v0.193.0+, sent only when set): stored conversation turns are left out unless it is `true`. |
+| `changesSince` | The change log of a context in `[since, until)`, oldest first: `created`, `updated`, `superseded` (with `superseded_by`), `forgotten` and (v0.208.0+) `restored` events, keyset-paged (`cursor: next_cursor` while `has_more`). `kinds`, `limit` (1-100), `sessionId` (v0.113.0+), `byMe` (v0.114.0+), `maxChars`, and `includeTurns` (v0.193.0+, sent only when set): stored conversation turns are left out unless it is `true`. |
 | `listMatching` | Every live memory matching exact `filters` (recall's vocabulary plus `details.<key>`, JSON-type strict), a stable order (`orderBy` `updated_at` / `created_at` / `importance` / `observed_at` (v0.127.0+) / `event_start` (v0.152.0+; memories without that date go last in both directions), `direction`) and a `total`; offset-paged. `filters` also take `event_after` (inclusive) / `event_before` (exclusive; v0.152.0+): a memory matches when its event range (`details.event_start` / `event_end`) overlaps the window, and one without an event date never does; a datetime `event_after` counts as its UTC day, a datetime `event_before` past midnight as the day after it. `includeTurns` (memory-cloud v0.193.0+) is sent as `filters.include_turns` in a copy of `filters` (beside an `include_turns` key there it throws): stored conversation turns are listed only with it, or with a `type` filter naming `conversation`; an older server refuses the filter (`validation_error`). The MCP `list` tool — not `listMemories`, which is REST. |
 | `rememberBatch` | Store 1-50 memories in one call; `items` are `remember` arguments by their wire names (`summary`, `content`, `type` required). `atomic`, `dedupe`, `tagsNormalize`, `verbose`. |
 | `describeTools` | The tools this MCP URL's `tools/list` leaves out (`query` narrows them), or with `names` (≤ 20) their full definitions, and which URL query lists more. |
@@ -1919,8 +1919,12 @@ skill calls
 `bootstrap({ contextId, since: "7d", format: "index", maxChars: 5000 })`.
 
 **`changesSince` kinds.** Without `sessionId` / `byMe` the kinds are
-`created`, `updated`, `superseded`, `forgotten`; with either (the
-revision lane) `created`, `updated`, `forgotten`, `restored`. Every
+`created`, `updated`, `superseded`, `forgotten` and, from memory-cloud
+v0.208.0, `restored`; with either (the revision lane) `created`,
+`updated`, `forgotten`, `restored`. `restored` is an un-forget by
+`restoreMemory` or `rollbackSession`; once a memory is restored the plain
+lane keeps no `forgotten` event for it, and a server before v0.208.0
+refuses `restored` there (`validation_error`). Every
 event of a memory that is forgotten now has no `summary` (v0.96.0+), and a
 soft delete logs `forgotten` only. `byMe: true` previews what
 `rollbackSession({ since })` would undo.

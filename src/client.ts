@@ -1315,8 +1315,10 @@ export interface ChangesSinceOptions {
   until?: string | Date;
   /**
    * Kinds to include, a non-empty subset of `created`, `updated`,
-   * `superseded`, `forgotten` — or, with `sessionId` / `byMe`, of
-   * `created`, `updated`, `forgotten`, `restored`. Omit for all.
+   * `superseded`, `forgotten`, `restored` — or, with `sessionId` / `byMe`,
+   * of `created`, `updated`, `forgotten`, `restored`. Outside those two,
+   * `restored` needs memory-cloud v0.208.0+ (#3216); an older server
+   * refuses it there (`validation_error`). Omit for all.
    */
   kinds?: readonly string[];
   /** `next_cursor` of the previous page. */
@@ -5982,12 +5984,16 @@ export class KaguraClient {
    *
    * Calls the `changes_since` MCP tool (memory-cloud v0.93.0+, #1852): a
    * deterministic memory-level change log — `created`, `updated` (Sleep
-   * maintenance included), `superseded` (with `superseded_by`) and
-   * `forgotten` events — keyset-paged. A soft delete logs `forgotten` only
-   * (v0.98.0+, #1924), and every event of a memory that is forgotten now
-   * has no `summary` (v0.96.0+, #1876). With `sessionId` (v0.113.0+) or
-   * `byMe` (v0.114.0+) the log is the revision lane, where `restored` is a
-   * kind too. No ranking, no embedding, no Hebbian write. In a private
+   * maintenance included), `superseded` (with `superseded_by`),
+   * `forgotten` and `restored` events — keyset-paged. A soft delete logs
+   * `forgotten` only (v0.98.0+, #1924), and every event of a memory that is
+   * forgotten now has no `summary` (v0.96.0+, #1876). With `sessionId`
+   * (v0.113.0+) or `byMe` (v0.114.0+) the log is the revision lane, which
+   * has no `superseded`. `restored` is an un-forget, by {@link restoreMemory}
+   * or a {@link rollbackSession}: listed in the revision lane since v0.113.0
+   * and in the plain lane since v0.208.0 (#3216), whose `forgotten` event
+   * for the memory then leaves the log. No ranking, no embedding, no
+   * Hebbian write. In a private
    * context only the caller's own memories (and a linked account's) are
    * listed. Every option is sent only when set; from memory-cloud v0.82.0 a
    * server older than an option's floor refuses it (`invalid_argument`).

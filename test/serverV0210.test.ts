@@ -17,6 +17,7 @@ import {
   KaguraPartialSessionRollbackError,
   KaguraQuotaError,
   KaguraResponseError,
+  type ChangesSinceResponse,
   type ForgetBatchResult,
   type ForgetIdResult,
   type RestoreMemoryOptions,
@@ -567,5 +568,47 @@ describe("forget names each deleted memory's context (v0.209.0)", () => {
       message: null,
       correlation_id: null,
     });
+  });
+});
+
+describe("changesSince lists restored in every lane (v0.208.0)", () => {
+  const reply = {
+    status: "success",
+    // The restore clears the tombstone, so the plain lane keeps no
+    // `forgotten` event for the memory.
+    changes: [
+      { memory_id: MEM_B, kind: "forgotten", at: "2026-12-17T01:00:00Z" },
+      { memory_id: MEM_A, kind: "restored", at: "2026-12-17T02:00:00Z", summary: "Deploy runbook" },
+    ],
+    count: 2,
+    has_more: false,
+    next_cursor: null,
+    since: "2026-12-17T00:00:00Z",
+    until: "2026-12-18T00:00:00Z",
+    context_id: CTX,
+  };
+
+  it("sends kinds restored without sessionId or byMe and reads the event", async () => {
+    const server = new FakeServer();
+    server.toolResults.changes_since = reply;
+    const page: ChangesSinceResponse = await makeClient(server).changesSince({
+      contextId: CTX,
+      since: "2026-12-17",
+      kinds: ["forgotten", "restored"],
+    });
+    expect(server.toolCallArgs()).toEqual({
+      context_id: CTX,
+      since: "2026-12-17",
+      kinds: ["forgotten", "restored"],
+    });
+    expect(page.changes.map((c) => c.kind)).toEqual(["forgotten", "restored"]);
+  });
+
+  it("names restored in kagura-memory changes --help", async () => {
+    const h = cli();
+    expect(await runCli(["changes", "--help"], h.deps)).toBe(0);
+    const text = h.out.join("\n").replace(/\s+/g, " ");
+    expect(text).toContain("forgotten and restored (server v0.208.0+)");
+    expect(text).toContain("created,updated,superseded,forgotten,restored");
   });
 });

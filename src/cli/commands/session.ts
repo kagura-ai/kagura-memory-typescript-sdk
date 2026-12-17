@@ -143,8 +143,9 @@ const changes: Command = {
   args: "SINCE",
   description:
     "  SINCE is ISO 8601 (naive = UTC). Events are created, updated, superseded\n" +
-    "  (with superseded_by) and forgotten; a forgotten memory's events carry no\n" +
-    "  summary. Page on with --cursor while has_more is true.\n\n" +
+    "  (with superseded_by), forgotten and restored (server v0.208.0+); a forgotten\n" +
+    "  memory's events carry no summary. Page on with --cursor while has_more is\n" +
+    "  true.\n\n" +
     examples(
       "changes 2026-11-01T00:00:00Z",
       "changes 2026-11-01 --kinds created,forgotten --limit 20",
@@ -158,8 +159,9 @@ const changes: Command = {
         name: "kinds",
         type: "value",
         help:
-          "Comma-separated kinds: created,updated,superseded,forgotten " +
-          "(with --session-id/--by-me: created,updated,forgotten,restored). Default: all",
+          "Comma-separated kinds: created,updated,superseded,forgotten,restored " +
+          "(restored without --session-id/--by-me needs server v0.208.0+; with them, " +
+          "no superseded). Default: all",
       },
       CURSOR,
       CHANGES_LIMIT,

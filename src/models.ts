@@ -3055,9 +3055,11 @@ export interface ContextEcho {
  * One row of the change log — `changesSince` and `bootstrap`'s `changes`
  * lane.
  *
- * `kind` is `created`, `updated`, `superseded` or `forgotten` (`restored`
- * too in the revision lane: `changesSince({ sessionId })` or
- * `byMe: true`), typed `string` so a newer kind passes. `summary` is
+ * `kind` is `created`, `updated`, `superseded`, `forgotten` or `restored`
+ * (an un-forget by `restoreMemory` or `rollbackSession`: in the revision
+ * lane, `changesSince({ sessionId })` or `byMe: true`, since v0.113.0, and
+ * in the plain lane from memory-cloud v0.208.0, #3216), typed `string` so a
+ * newer kind passes; the revision lane has no `superseded`. `summary` is
  * absent on every event of a memory that is forgotten now (memory-cloud
  * v0.96.0+, #1876). `superseded_by` is the newer memory, on `superseded`
  * events only. In a `bootstrap({ format: "index" })` reply `summary` is
