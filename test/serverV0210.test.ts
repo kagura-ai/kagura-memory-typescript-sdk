@@ -20,6 +20,10 @@ import {
   type ChangesSinceResponse,
   type ForgetBatchResult,
   type ForgetIdResult,
+  type ListContextsResponse,
+  type RecallAlsoCurrent,
+  type RecallResult,
+  type SupersedeCandidate,
   type RestoreMemoryOptions,
   type RestoreMemoryResult,
   type SessionRollbackBlocked,
@@ -610,5 +614,155 @@ describe("changesSince lists restored in every lane (v0.208.0)", () => {
     const text = h.out.join("\n").replace(/\s+/g, " ");
     expect(text).toContain("forgotten and restored (server v0.208.0+)");
     expect(text).toContain("created,updated,superseded,forgotten,restored");
+  });
+});
+
+describe("recall row annotations (v0.207.0 – v0.209.0)", () => {
+  /** A compact row marked `also_current`, as `_add_also_current` places it. */
+  const ALSO: RecallAlsoCurrent = {
+    memory_ids: [MEM_B],
+    dates: ["2026-11-02"],
+    own_date: "2026-12-01",
+    hint: "Two memories read as current for one fact: keep the one whose date holds now.",
+  };
+
+  it("types also_current, its #3228 dates and the candidate's chain fields", async () => {
+    const reply = {
+      confidence: { level: "high", result_count: 2, rationale: "x" },
+      status: "success",
+      results: [
+        {
+          memory_id: MEM_A,
+          summary: "Deploys run on Fridays",
+          also_current: ALSO,
+          type: "fact",
+          importance: 0.5,
+          score: 0.9,
+          created_at: "2026-12-01T00:00:00Z",
+          updated_at: null,
+          supersede_candidate: {
+            memory_id: MEM_B,
+            summary: "Deploys run on Thursdays",
+            similarity: 0.93,
+            target_superseded_by: "c0ffee00-0000-4000-8000-00000000000c",
+          },
+        },
+        {
+          memory_id: MEM_B,
+          summary: "Deploys run on Thursdays",
+          type: "fact",
+          supersede_candidate: {
+            memory_id: MEM_A,
+            summary: "Deploys run on Fridays",
+            similarity: 0.93,
+            already_current: true,
+          },
+        },
+      ],
+      count: 2,
+    };
+    const server = new FakeServer();
+    server.toolResults.recall = reply;
+    const page = await makeClient(server).recall({ contextId: CTX, query: "deploy" });
+    const row: RecallResult = page.results[0]!;
+    expect(row.also_current).toEqual(ALSO);
+    const replaced: SupersedeCandidate = row.supersede_candidate!;
+    expect(replaced.target_superseded_by).toBe("c0ffee00-0000-4000-8000-00000000000c");
+    expect(page.results[1]!.supersede_candidate?.already_current).toBe(true);
+    // v0.208.0 sent the mark without dates.
+    const older: RecallAlsoCurrent = { memory_ids: [MEM_B], hint: "x" };
+    expect(older.dates).toBeUndefined();
+  });
+});
+
+describe("update_memory accept refusals (v0.207.0)", () => {
+  async function accept(reply: Record<string, unknown>) {
+    const server = new FakeServer();
+    server.toolResults.update_memory = reply;
+    return (await makeClient(server)
+      .updateMemory({ contextId: CTX, memoryId: MEM_A, acceptSupersedeCandidate: true })
+      .catch((e: unknown) => e)) as KaguraError;
+  }
+
+  it("throws target_superseded with the current memory", async () => {
+    const err = await accept({
+      status: "error",
+      error: "target_superseded",
+      message: "The suggested memory is already replaced.",
+      target_superseded_by: MEM_B,
+      help: "reference() both memories.",
+    });
+    expect(err).toBeInstanceOf(KaguraError);
+    expect(err.code).toBe("target_superseded");
+    expect(err.details.target_superseded_by).toBe(MEM_B);
+  });
+
+  it("throws target_superseded with already_current", async () => {
+    const err = await accept({
+      status: "error",
+      error: "target_superseded",
+      message: "The suggested memory is already replaced.",
+      already_current: true,
+    });
+    expect(err.details.already_current).toBe(true);
+  });
+
+  it("throws the retryable supersede_target_busy", async () => {
+    const err = await accept({
+      status: "error",
+      error: "supersede_target_busy",
+      message: "Another write holds the suggested memory.",
+      retryable: true,
+      help: "Send the same update_memory call again in a moment.",
+    });
+    expect(err.code).toBe("supersede_target_busy");
+    expect(err.retryable).toBe(true);
+  });
+});
+
+describe("list_contexts matched (v0.207.0)", () => {
+  it("types the filter's match count", async () => {
+    const server = new FakeServer();
+    server.toolResults.list_contexts = {
+      status: "success",
+      contexts: [{ id: CTX, name: "dev", is_private: true, is_locked: false, last_used_at: null }],
+      count: 9,
+      matched: 3,
+      total: 1,
+      has_more: true,
+      next_cursor: "c1",
+    };
+    const reply: ListContextsResponse = await makeClient(server).listContexts({
+      nameContains: "de",
+      limit: 1,
+    });
+    expect(reply.matched).toBe(3);
+    expect(reply.count).toBe(9);
+  });
+});
+
+describe("write lints (v0.207.0 – v0.209.0)", () => {
+  it("passes the new lint codes through", async () => {
+    const lint = [
+      { code: "supersede_sibling", hint: "x", subject: MEM_B },
+      { code: "observed_at_no_offset", hint: "x", subject: "2026-12-17T09:00:00Z" },
+      { code: "supersedes_shorter", hint: "x", subject: MEM_B },
+      { code: "event_unresolved", hint: "event_unresolved: unknown_phrase.", subject: "来週末" },
+    ];
+    const server = new FakeServer();
+    server.toolResults.remember = { status: "success", memory_id: MEM_A, scope: "context", lint };
+    const reply = await makeClient(server).remember({
+      contextId: CTX,
+      summary: "週末にデプロイする",
+      content: "c",
+      details: { event_phrase: "来週末" },
+      observedAt: "2026-12-17",
+    });
+    expect(reply.lint).toEqual(lint);
+    // A Japanese phrase goes as stated, with observed_at as a date alone.
+    expect(server.toolCallArgs()).toMatchObject({
+      details: { event_phrase: "来週末" },
+      observed_at: "2026-12-17",
+    });
   });
 });

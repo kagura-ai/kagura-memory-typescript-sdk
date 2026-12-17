@@ -631,6 +631,13 @@ export interface ListContextsResponse {
   /** The plan's context maximum, not the page size `listContexts({ limit })` asked for. */
   limit?: number;
   can_create?: boolean;
+  /**
+   * With `nameContains`: how many contexts the filter matches across every
+   * page (memory-cloud v0.207.0+, #3211), where `count` is every visible
+   * context and `total` this page. Absent without a filter and on an older
+   * server.
+   */
+  matched?: number;
   /** More contexts follow this page (server v0.82.0+). */
   has_more?: boolean;
   /** The `cursor` that returns the next page; `null` on the last one (server v0.82.0+). */
@@ -1649,8 +1656,9 @@ export interface RecallConfidence {
  * memory replaces the candidate. Since v0.137.0 (#2256) an older memory
  * never takes a newer one as its candidate. `acceptance` says whether the
  * accept would go through: on `reference` since v0.137.0 (#2427), on
- * every `recall` row since v0.142.0 (#2508). Keys a newer server adds
- * pass through.
+ * every `recall` row since v0.142.0 (#2508). From v0.207.0 (#3210)
+ * `target_superseded_by` or `already_current` says that the candidate is
+ * already replaced. Keys a newer server adds pass through.
  */
 export interface SupersedeCandidate {
   memory_id: string;
@@ -1660,6 +1668,21 @@ export interface SupersedeCandidate {
   detected_at?: string | null;
   /** `true` when judge-verified (v0.109.0+); absent otherwise. */
   verified?: boolean;
+  /**
+   * The memory that already replaced the candidate, when the caller may see
+   * it (memory-cloud v0.207.0+, #3210): accepting would make this memory a
+   * second current version, so the accept is refused (`target_superseded`).
+   * Compare the two, then link them with `createEdge` or dismiss the
+   * suggestion. Absent otherwise.
+   */
+  target_superseded_by?: string;
+  /**
+   * `true` when this memory already heads the chain that replaced the
+   * candidate (v0.207.0+, #3210): it is the current version, so the
+   * suggestion can be ignored or dismissed; the accept is still refused.
+   * Absent otherwise.
+   */
+  already_current?: boolean;
   /**
    * Whether the caller may accept this candidate (`reference` v0.137.0+,
    * `recall` rows v0.142.0+). Absent on an older server, on a share-key
@@ -1816,6 +1839,36 @@ export interface RecallResult {
    * folding off.
    */
   folded?: { count: number; memory_ids: string[] };
+  /**
+   * Other memories that also read as current for a fact this one replaced
+   * (memory-cloud v0.208.0+, #3217), placed right after `summary`; absent on
+   * every row that is not marked. Nothing is changed automatically.
+   */
+  also_current?: RecallAlsoCurrent;
+  [key: string]: unknown;
+}
+
+/**
+ * `RecallResult.also_current` (memory-cloud v0.208.0+, #3217): the other
+ * memories that head a chain of superseders from a memory this row also
+ * replaces, so one fact has two current versions. Only memories the caller
+ * may see are named, at most five, newest first.
+ *
+ * `dates` (v0.209.0+, #3228) gives each one's date in the same order — its
+ * `observed_at` as stored, else its `created_at` (UTC) — and `own_date` this
+ * row's, read the same way (absent when unset): the later one holds now.
+ * `hint` names the next step: a `supersedes` edge from the version kept to
+ * the stale one (`createEdge`, undone by `deleteEdge`), or, when both are
+ * right, a `related_to` edge between them, which ends the mark. Keys a
+ * newer server adds pass through.
+ */
+export interface RecallAlsoCurrent {
+  memory_ids: string[];
+  /** Per id, in the same order (v0.209.0+); absent on v0.208.0. */
+  dates?: string[] | null;
+  /** This row's date (v0.209.0+); absent when unset. */
+  own_date?: string;
+  hint: string;
   [key: string]: unknown;
 }
 
@@ -1975,7 +2028,18 @@ export interface RememberResult {
    * `store_turns_off`, listed first, for a memory of type `conversation`
    * stored as an ordinary memory in a context that does not store turns;
    * from v0.195.0 (#3104) such a write is refused instead
-   * (`KaguraStoreTurnsOffError`) and the lint code is gone.
+   * (`KaguraStoreTurnsOffError`) and the lint code is gone. Newer codes:
+   * `supersede_sibling` (v0.207.0+, #3210: with `supersedes`, up to five
+   * memories that still read as current for the replaced fact, each with
+   * the call that resolves it; nothing is replaced automatically),
+   * `observed_at_no_offset` (v0.208.0+, #3218: a time without an offset
+   * was read as UTC), `supersedes_shorter` (v0.208.0+: the replacement is
+   * under half the length of a long memory; was everything that still
+   * holds restated?) and `event_unresolved` (v0.209.0+, #3229: a
+   * `details.event_phrase` that did not resolve, and what to send). From
+   * v0.208.0 (#3213) `details.event_phrase` resolves Japanese phrases too
+   * (`きのう`, `先週の土曜日`, `来週末`), counted from `observed_at` sent as
+   * a date alone; for another phrase send `event_start` / `event_end`.
    */
   lint?: Array<Record<string, unknown>>;
   /**
@@ -2023,6 +2087,7 @@ export interface UpdateMemoryResult {
   /** The memory an `acceptSupersedeCandidate` shadowed (v0.126.0+, #2308). */
   superseded_memory_id?: string;
   persistence?: Record<string, unknown>;
+  /** As on {@link RememberResult.lint} (`event_unresolved`, `observed_at_no_offset`, …). */
   lint?: Array<Record<string, unknown>>;
   /** As on {@link RememberResult.plan_headroom}: read fail-open (v0.142.0+, #2615). */
   plan_headroom?: PlanHeadroomNotice[];

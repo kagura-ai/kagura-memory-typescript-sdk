@@ -603,7 +603,8 @@ export interface RecallOptions {
    * Keep memories whose event falls at or after this day (inclusive): a
    * memory carries the date of the event it describes as
    * `details.event_start` / `details.event_end`, which the server resolves
-   * from `details.event_phrase` (memory-cloud v0.152.0+, #2722 / #2724). An
+   * from `details.event_phrase` (memory-cloud v0.152.0+, #2722 / #2724;
+   * Japanese phrases such as `来週末` from v0.208.0, #3213). An
    * ISO 8601 date or datetime; a datetime counts as its UTC day. A memory
    * matches when its event range overlaps the window, and a memory without
    * an event date never matches. Sent as `filters.event_after`, the same as
@@ -750,7 +751,11 @@ export interface UpdateMemoryOptions {
    * memory carrying `details.tool_trigger` runs first (context editor or
    * above, a user credential) as `not_writable`. A candidate written after
    * this memory is refused (`newer_candidate`); `createEdge` /
-   * `updateEdge` apply no direction check. Only `true` is sent.
+   * `updateEdge` apply no direction check. From v0.207.0 (#3210) a
+   * candidate already replaced is refused too (`target_superseded`;
+   * `supersede_candidate.target_superseded_by` / `already_current` show it
+   * beforehand), and `supersede_target_busy` is a retryable refusal. Only
+   * `true` is sent.
    */
   acceptSupersedeCandidate?: boolean;
   /** `true` keeps `persistence.detail` (memory-cloud v0.93.0+, #1851). Only `true` is sent. */
@@ -4792,6 +4797,14 @@ export class KaguraClient {
    *   different declared edge between the pair (`details.existing_edge`;
    *   nothing written), or `"validation_error"` for an accept with no live
    *   suggestion.
+   * @throws KaguraError with `code` `"target_superseded"` when an accept's
+   *   candidate is already replaced (memory-cloud v0.207.0+, #3210; nothing
+   *   written): `details.target_superseded_by` names the current memory
+   *   when the caller may see it, `details.already_current: true` says this
+   *   memory already heads that chain, and `help` says which edge to create
+   *   or to dismiss the suggestion. `"supersede_target_busy"` is
+   *   `retryable`: another write holds the candidate, so send the same call
+   *   again in a moment.
    */
   async updateMemory(options: UpdateMemoryOptions): Promise<UpdateMemoryResult> {
     const { details, detailsPatch, observed, expectedVersion } = checkUpdateMemoryOptions(options, argNamesOf(options));
