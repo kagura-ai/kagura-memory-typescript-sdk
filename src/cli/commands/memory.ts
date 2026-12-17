@@ -750,8 +750,9 @@ const restore: Command = {
   run: async (deps, args) => {
     const memoryId = requireArg(args, 0, "MEMORY_ID");
     rejectExtraArgs(args, 1);
-    // Python's `or`: an empty --context-id is no filter.
-    const contextId = args.values["context-id"] || undefined;
+    // A filter, sent whenever the flag is given: the server refuses an empty
+    // one (invalid_context_id_format) instead of restoring in any context.
+    const contextId = args.values["context-id"];
     return runClientCommand(
       deps,
       undefined,

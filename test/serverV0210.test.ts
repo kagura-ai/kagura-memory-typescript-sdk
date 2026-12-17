@@ -302,11 +302,19 @@ describe("kagura-memory restore MEMORY_ID (v0.208.0)", () => {
     expect(h.server.toolCallArgs()).toEqual({ memory_id: MEM_A, context_id: CTX });
   });
 
-  it("treats an empty --context-id as absent", async () => {
+  // The flag is a filter: an empty one is sent, and the server refuses it,
+  // rather than being dropped and restoring the memory in any context.
+  it.each([["-c"], ["--context-id"]])("sends an empty %s, and exits 1 on the refusal", async (flag) => {
     const h = cli();
-    h.server.toolResults.restore_memory = RESTORED;
-    expect(await runCli(["restore", MEM_A, "--context-id", ""], h.deps)).toBe(0);
-    expect(h.server.toolCallArgs()).toEqual({ memory_id: MEM_A });
+    h.server.toolResults.restore_memory = {
+      status: "error",
+      error: "invalid_context_id_format",
+      message: "Invalid context_id format: ''",
+    };
+    expect(await runCli(["restore", MEM_A, flag, ""], h.deps)).toBe(1);
+    expect(h.server.toolCallArgs()).toEqual({ memory_id: MEM_A, context_id: "" });
+    expect(h.out).toEqual([]);
+    expect(h.err.join("\n")).toContain("restore_memory failed (invalid_context_id_format)");
   });
 
   it("needs MEMORY_ID (exit 2)", async () => {
