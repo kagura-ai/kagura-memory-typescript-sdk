@@ -701,9 +701,34 @@ describe("recall row annotations (v0.207.0 – v0.209.0)", () => {
     const replaced: SupersedeCandidate = row.supersede_candidate!;
     expect(replaced.target_superseded_by).toBe("c0ffee00-0000-4000-8000-00000000000c");
     expect(page.results[1]!.supersede_candidate?.already_current).toBe(true);
-    // v0.208.0 sent the mark without dates.
-    const older: RecallAlsoCurrent = { memory_ids: [MEM_B], hint: "x" };
-    expect(older.dates).toBeUndefined();
+  });
+
+  it("reads a v0.208.0 also_current without dates or own_date", async () => {
+    const older: RecallAlsoCurrent = {
+      memory_ids: [MEM_B],
+      hint: "Two memories read as current for one fact.",
+    };
+    const server = new FakeServer();
+    server.toolResults.recall = {
+      confidence: { level: "high", result_count: 1, rationale: "x" },
+      status: "success",
+      results: [
+        {
+          memory_id: MEM_A,
+          summary: "Deploys run on Fridays",
+          also_current: older,
+          type: "fact",
+          importance: 0.5,
+          score: 0.9,
+        },
+      ],
+      count: 1,
+    };
+    const page = await makeClient(server).recall({ contextId: CTX, query: "deploy" });
+    const mark = page.results[0]!.also_current!;
+    expect(mark).toEqual(older);
+    expect(mark.dates).toBeUndefined();
+    expect(mark.own_date).toBeUndefined();
   });
 });
 

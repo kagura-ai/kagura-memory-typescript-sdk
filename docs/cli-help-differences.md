@@ -125,6 +125,12 @@ newer than the oracle: the audit test lists it as newer and checks its page
 against the exception fixture, and the root page lists it. `forget`'s first
 paragraph names it.
 
+Output, not help: the Python CLI prints the newer optional reply fields as
+`null` when the server did not send them, where this SDK leaves out what
+the server did not send: `forget --ids` rows' `context_id` /
+`context_name`, `forget`'s `help`, and a session rollback's `blocked`
+(`rollbackSession`; this CLI has no session rollback command).
+
 `bootstrap --notices off` (memory-cloud v0.161.0+, python-sdk#349, #181) puts
 `?notices=off` on the MCP URL of that one call, whichever credential source
 resolved it; the option is newer than the oracle, and the page is fixed in the

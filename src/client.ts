@@ -4988,9 +4988,12 @@ export class KaguraClient {
    *   {@link rollbackSession}), `replaced` (a newer memory with the same
    *   `external_id`), `turn_not_private` or `not_forgotten`.
    * @throws KaguraQuotaError at the plan's memory limit (`quotaType`
-   *   `memories`).
+   *   `memories`), or for a stored conversation turn when the stored-turn
+   *   pool is full (`quotaType` `turn_memories`).
    * @throws KaguraPermissionError for a workspace viewer, or a tool
    *   guardrail below context editor.
+   * @throws KaguraError with `code` `"validation_error"` for a tool
+   *   guardrail restored with an agent-bound key.
    * @throws KaguraError with `code` `"unknown_tool"` on a server before
    *   v0.208.0, which has no such tool.
    * @throws KaguraResponseError when the reply does not match the model
@@ -6322,8 +6325,9 @@ export class KaguraClient {
    * ({@link SessionRollbackBlocked}): neither skipped nor failed, its
    * events stay unhandled. Loop only while `status` is `"in_progress"`;
    * `"blocked"` means only such memories are left and calling again first
-   * restores none of them: free space (forget memories, or upgrade the
-   * plan), then make the same call. A dry run forecasts the block, and an
+   * restores none of them: free space first (see `blocked.remedies`:
+   * `cleanup`, then `upgrade` where billing offers one or `admin` where it
+   * does not), then make the same call. A dry run forecasts the block, and an
    * `in_progress` reply carries it while other work remains.
    *
    * `dry_run` is always sent, `true` unless `dryRun: false`, so the

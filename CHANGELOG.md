@@ -49,7 +49,9 @@ changes type.
   `KaguraPartialSessionRollbackError.blocked` (`null` when absent or
   unreadable); `SessionRollbackSummary` gains `blocked` and
   `blocked_items`. Loop only while `in_progress`; `blocked` means free
-  space or upgrade, then make the same call.
+  space first (see `blocked.remedies`: `cleanup`, then `upgrade` where
+  billing offers one or `admin` where it does not), then make the same
+  call.
 - Optional types for new reply fields (#181): `ForgetIdResult.context_id`
   / `context_name` (v0.209.0, memory-cloud#3224) and
   `ForgetBatchResult.help` (v0.208.0); `RecallResult.also_current`

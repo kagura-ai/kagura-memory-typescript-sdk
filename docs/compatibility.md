@@ -60,8 +60,9 @@ errors as `forget` does; it never reads `.kagura.json`'s `context_id`.
 
 `rollbackSession`: loop only while `status` is `in_progress`. `blocked`
 means only forgotten memories the memory limit has no room for are left;
-calling again first restores none of them, so free space (or upgrade),
-then make the same call. A server before 0.209.0 never sends `blocked`.
+calling again first restores none of them, so free space first (see
+`blocked.remedies`: `cleanup`, then `upgrade` where billing offers one or
+`admin` where it does not), then make the same call. A server before 0.209.0 never sends `blocked`.
 
 `kagura-memory bootstrap --notices off` (the Python CLI's python-sdk#349)
 puts `?notices=off` on the MCP URL of that one call, whichever credential
