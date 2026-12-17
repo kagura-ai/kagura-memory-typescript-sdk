@@ -66,7 +66,7 @@ Proxy options are explicit: API-key environment variables and project-local
 `?add_tools=` / `?context=` on the upstream URL at run time, replacing any
 earlier value, as the Python CLI's `kagura-mcp` does; the profile's stored URL
 is not changed. Since memory-cloud 0.93.0 a bare endpoint lists the `core` tool
-profile (21 tools on 0.141.0) and `--tool-profile full` every tool; `recall`'s
+profile (21 tools on 0.141.0, 22 from 0.208.0) and `--tool-profile full` every tool; `recall`'s
 `explore_hints` need `--add-tools explore` (or `full`). The server knows `core`,
 `full`, `google` and `microsoft` (case-sensitive; the last two need
 memory-cloud v0.158.0+) and fails `tools/list` for any other name. A profile is

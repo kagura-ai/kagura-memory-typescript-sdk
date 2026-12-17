@@ -6,6 +6,79 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+Follows memory-cloud 0.203.0 – 0.210.0 (restoring a forgotten memory, the
+`blocked` session rollback, the context of each deleted memory, and new
+reply fields and write hints) (#181). Additive: nothing is removed or
+changes type.
+
+### Added
+
+- `KaguraClient.restoreMemory({ memoryId, contextId? })` for the MCP tool
+  `restore_memory` (memory-cloud v0.208.0 or later, memory-cloud#3216,
+  #181): brings back one memory `forget` deleted, until the cleanup purge
+  (30 days by default), without its graph edges. Returns a typed
+  `RestoreMemoryResult` (`restored`, `memory_id`, `version`,
+  `embedding_status`, `edges_restored`, `note`, `help`, `session_id` and the
+  context the memory lives in). `contextId` is a filter, sent only when set,
+  and never filled from a default context: `forget` deletes by id in any
+  context. `restored: false` (the memory was not deleted) is a normal
+  reply. A `memoryId` that is not a UUID throws before any request, as
+  `forget({ memoryIds })` checks each id; it is sent as given. Refusals use the
+  existing classes: `KaguraNotFoundError` for `memory_not_found`, a plain
+  `KaguraError` with `code` `not_restorable` and `details.reason`
+  (`merged_by_sleep`, `resource_row`, `author_erased`, `rolled_back`,
+  `replaced`, `turn_not_private`, `not_forgotten`), `KaguraQuotaError` at
+  the memory limit. A server before v0.208.0 answers `unknown_tool`. The
+  REST twin `POST /api/v1/memory/{memory_id}/restore` is not wrapped.
+- `kagura-memory restore MEMORY_ID [--context-id ID]` (#181): prints the
+  `RestoreMemoryResult` and reports errors as `forget` does. No default
+  context applies; `.kagura.json`'s `context_id` is not read. `forget
+  --help` names it.
+- `kagura-memory bootstrap --notices off` (memory-cloud v0.161.0 or later,
+  the Python CLI's python-sdk#349, #181): `?notices=off` on the MCP URL of
+  that one call, whichever credential source resolved it
+  (`KAGURA_API_KEY`, an OAuth profile or `.kagura.json`), so a cron job or
+  CI step does not use up a person's service notices. Stored nowhere; any
+  other value is a usage error (exit 2) before any request.
+- `rollbackSession` reads memory-cloud v0.209.0's `blocked` status
+  (memory-cloud#3223, #181): a forgotten memory the plan's memory limit
+  has no room for stays deleted. `SessionRollbackBlocked` (`cause`,
+  `count`, `current`, `limit`, `remedies`) is on
+  `SessionRollbackResult.blocked` (a `blocked` reply, an `in_progress` one
+  while other work remains, and a dry run's forecast) and on
+  `KaguraPartialSessionRollbackError.blocked` (`null` when absent or
+  unreadable); `SessionRollbackSummary` gains `blocked` and
+  `blocked_items`. Loop only while `in_progress`; `blocked` means free
+  space first (see `blocked.remedies`: `cleanup`, then `upgrade` where
+  billing offers one or `admin` where it does not), then make the same
+  call.
+- Optional types for new reply fields (#181): `ForgetIdResult.context_id`
+  / `context_name` (v0.209.0, memory-cloud#3224) and
+  `ForgetBatchResult.help` (v0.208.0); `RecallResult.also_current`
+  (`RecallAlsoCurrent`, v0.208.0, memory-cloud#3217, with `dates` /
+  `own_date` from v0.209.0, #3228); `SupersedeCandidate.target_superseded_by`
+  / `already_current` and `ListContextsResponse.matched` (v0.207.0,
+  memory-cloud#3210 / #3211).
+
+### Changed
+
+- Docs (#181): `forget` now points to `restoreMemory` instead of saying a
+  deleted memory cannot come back through the API, and says that the
+  reply's `context_id` / `context_name` name the context the deleted
+  memory lived in (v0.209.0), `null` at the top level of a `memoryIds`
+  reply over several contexts. `changesSince`, `ChangeEvent` and
+  `kagura-memory changes --kinds` say that `restored` comes from
+  `restoreMemory` and `rollbackSession` and is listed without `sessionId` /
+  `byMe` from v0.208.0. `updateMemory` names the accept refusals
+  `target_superseded` and the retryable `supersede_target_busy` (v0.207.0);
+  `RememberResult.lint` names `supersede_sibling`, `observed_at_no_offset`,
+  `supersedes_shorter` and `event_unresolved`, and Japanese
+  `details.event_phrase` (v0.208.0, memory-cloud#3213).
+- The compatibility record is checked against memory-cloud up to 0.210.0;
+  the `core` tool profile lists 22 tools from 0.208.0, and `?profile=full`
+  74 on 0.210.0. The admin, audit,
+  sign-in and passkey routes of 0.203.0 – 0.210.0 are not wrapped.
+
 ## [0.27.0] - 2026-12-11
 
 Follows memory-cloud 0.202.0 (the minimal recall reply and recall's own

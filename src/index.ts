@@ -29,6 +29,7 @@ export type {
   RememberBatchItem,
   RememberBatchOptions,
   RememberOptions,
+  RestoreMemoryOptions,
   RollbackSessionOptions,
   RoutingMode,
   SearchMode,

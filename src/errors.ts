@@ -1,6 +1,6 @@
 /** Custom errors for the Kagura Memory SDK (port of exceptions.py). */
 
-import type { RollbackSummary, SessionRollbackSummary } from "./models.js";
+import type { RollbackSummary, SessionRollbackBlocked, SessionRollbackSummary } from "./models.js";
 
 /**
  * Subset of the standard DOM/Node `ErrorOptions`. Declared locally so the
@@ -734,6 +734,8 @@ export interface KaguraPartialSessionRollbackErrorOptions extends KaguraErrorOpt
   rollbackId?: number | null;
   /** Events still to handle, the failed items' included. */
   remaining?: number | null;
+  /** The forgotten memories the plan's memory limit kept deleted (v0.209.0+); `null` when none. */
+  blocked?: SessionRollbackBlocked | null;
 }
 
 /**
@@ -766,6 +768,13 @@ export class KaguraPartialSessionRollbackError extends KaguraError {
   readonly rollbackId: number | null;
   /** Events still to handle (the failed items' included). */
   readonly remaining: number | null;
+  /**
+   * The `blocked` block (memory-cloud v0.209.0+, #3223): forgotten memories
+   * the plan's memory limit kept deleted this call, which a call after space
+   * was freed restores. `null` when the server sent none or one this SDK
+   * cannot read.
+   */
+  readonly blocked: SessionRollbackBlocked | null;
 
   constructor(message: string, options: KaguraPartialSessionRollbackErrorOptions = {}) {
     super(message, options);
@@ -773,6 +782,7 @@ export class KaguraPartialSessionRollbackError extends KaguraError {
     this.totals = options.totals ?? null;
     this.rollbackId = options.rollbackId ?? null;
     this.remaining = options.remaining ?? null;
+    this.blocked = options.blocked ?? null;
   }
 }
 

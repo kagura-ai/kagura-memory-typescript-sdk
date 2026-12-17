@@ -631,6 +631,13 @@ export interface ListContextsResponse {
   /** The plan's context maximum, not the page size `listContexts({ limit })` asked for. */
   limit?: number;
   can_create?: boolean;
+  /**
+   * With `nameContains`: how many contexts the filter matches across every
+   * page (memory-cloud v0.207.0+, #3211), where `count` is every visible
+   * context and `total` this page. Absent without a filter and on an older
+   * server.
+   */
+  matched?: number;
   /** More contexts follow this page (server v0.82.0+). */
   has_more?: boolean;
   /** The `cursor` that returns the next page; `null` on the last one (server v0.82.0+). */
@@ -1649,8 +1656,9 @@ export interface RecallConfidence {
  * memory replaces the candidate. Since v0.137.0 (#2256) an older memory
  * never takes a newer one as its candidate. `acceptance` says whether the
  * accept would go through: on `reference` since v0.137.0 (#2427), on
- * every `recall` row since v0.142.0 (#2508). Keys a newer server adds
- * pass through.
+ * every `recall` row since v0.142.0 (#2508). From v0.207.0 (#3210)
+ * `target_superseded_by` or `already_current` says that the candidate is
+ * already replaced. Keys a newer server adds pass through.
  */
 export interface SupersedeCandidate {
   memory_id: string;
@@ -1660,6 +1668,21 @@ export interface SupersedeCandidate {
   detected_at?: string | null;
   /** `true` when judge-verified (v0.109.0+); absent otherwise. */
   verified?: boolean;
+  /**
+   * The memory that already replaced the candidate, when the caller may see
+   * it (memory-cloud v0.207.0+, #3210): accepting would make this memory a
+   * second current version, so the accept is refused (`target_superseded`).
+   * Compare the two, then link them with `createEdge` or dismiss the
+   * suggestion. Absent otherwise.
+   */
+  target_superseded_by?: string;
+  /**
+   * `true` when this memory already heads the chain that replaced the
+   * candidate (v0.207.0+, #3210): it is the current version, so the
+   * suggestion can be ignored or dismissed; the accept is still refused.
+   * Absent otherwise.
+   */
+  already_current?: boolean;
   /**
    * Whether the caller may accept this candidate (`reference` v0.137.0+,
    * `recall` rows v0.142.0+). Absent on an older server, on a share-key
@@ -1816,6 +1839,36 @@ export interface RecallResult {
    * folding off.
    */
   folded?: { count: number; memory_ids: string[] };
+  /**
+   * Other memories that also read as current for a fact this one replaced
+   * (memory-cloud v0.208.0+, #3217), placed right after `summary`; absent on
+   * every row that is not marked. Nothing is changed automatically.
+   */
+  also_current?: RecallAlsoCurrent;
+  [key: string]: unknown;
+}
+
+/**
+ * `RecallResult.also_current` (memory-cloud v0.208.0+, #3217): the other
+ * memories that head a chain of superseders from a memory this row also
+ * replaces, so one fact has two current versions. Only memories the caller
+ * may see are named, at most five, newest first.
+ *
+ * `dates` (v0.209.0+, #3228) gives each one's date in the same order — its
+ * `observed_at` as stored, else its `created_at` (UTC) — and `own_date` this
+ * row's, read the same way (absent when unset): the later one holds now.
+ * `hint` names the next step: a `supersedes` edge from the version kept to
+ * the stale one (`createEdge`, undone by `deleteEdge`), or, when both are
+ * right, a `related_to` edge between them, which ends the mark. Keys a
+ * newer server adds pass through.
+ */
+export interface RecallAlsoCurrent {
+  memory_ids: string[];
+  /** Per id, in the same order (v0.209.0+); absent on v0.208.0. */
+  dates?: string[] | null;
+  /** This row's date (v0.209.0+); absent when unset. */
+  own_date?: string;
+  hint: string;
   [key: string]: unknown;
 }
 
@@ -1975,7 +2028,18 @@ export interface RememberResult {
    * `store_turns_off`, listed first, for a memory of type `conversation`
    * stored as an ordinary memory in a context that does not store turns;
    * from v0.195.0 (#3104) such a write is refused instead
-   * (`KaguraStoreTurnsOffError`) and the lint code is gone.
+   * (`KaguraStoreTurnsOffError`) and the lint code is gone. Newer codes:
+   * `supersede_sibling` (v0.207.0+, #3210: with `supersedes`, up to five
+   * memories that still read as current for the replaced fact, each with
+   * the call that resolves it; nothing is replaced automatically),
+   * `observed_at_no_offset` (v0.208.0+, #3218: a time without an offset
+   * was read as UTC), `supersedes_shorter` (v0.208.0+: the replacement is
+   * under half the length of a long memory; was everything that still
+   * holds restated?) and `event_unresolved` (v0.209.0+, #3229: a
+   * `details.event_phrase` that did not resolve, and what to send). From
+   * v0.208.0 (#3213) `details.event_phrase` resolves Japanese phrases too
+   * (`きのう`, `先週の土曜日`, `来週末`), counted from `observed_at` sent as
+   * a date alone; for another phrase send `event_start` / `event_end`.
    */
   lint?: Array<Record<string, unknown>>;
   /**
@@ -2023,6 +2087,7 @@ export interface UpdateMemoryResult {
   /** The memory an `acceptSupersedeCandidate` shadowed (v0.126.0+, #2308). */
   superseded_memory_id?: string;
   persistence?: Record<string, unknown>;
+  /** As on {@link RememberResult.lint} (`event_unresolved`, `observed_at_no_offset`, …). */
   lint?: Array<Record<string, unknown>>;
   /** As on {@link RememberResult.plan_headroom}: read fail-open (v0.142.0+, #2615). */
   plan_headroom?: PlanHeadroomNotice[];
@@ -3055,9 +3120,11 @@ export interface ContextEcho {
  * One row of the change log — `changesSince` and `bootstrap`'s `changes`
  * lane.
  *
- * `kind` is `created`, `updated`, `superseded` or `forgotten` (`restored`
- * too in the revision lane: `changesSince({ sessionId })` or
- * `byMe: true`), typed `string` so a newer kind passes. `summary` is
+ * `kind` is `created`, `updated`, `superseded`, `forgotten` or `restored`
+ * (an un-forget by `restoreMemory` or `rollbackSession`: in the revision
+ * lane, `changesSince({ sessionId })` or `byMe: true`, since v0.113.0, and
+ * in the plain lane from memory-cloud v0.208.0, #3216), typed `string` so a
+ * newer kind passes; the revision lane has no `superseded`. `summary` is
  * absent on every event of a memory that is forgotten now (memory-cloud
  * v0.96.0+, #1876). `superseded_by` is the newer memory, on `superseded`
  * events only. In a `bootstrap({ format: "index" })` reply `summary` is
@@ -3382,7 +3449,9 @@ export interface RememberBatchResult extends ContextEcho {
  * oracle) or `error` with `error` / `message`; an id the call's time budget
  * did not reach is `error` with `error: "not_attempted"` (memory-cloud
  * v0.118.0+, #2191): resend it. `correlation_id` comes with a server
- * failure.
+ * failure. From memory-cloud v0.209.0 (#3224) a `deleted` row carries
+ * `context_id` / `context_name`, the context the memory lived in; other
+ * rows have neither.
  */
 export interface ForgetIdResult {
   memory_id: string;
@@ -3390,6 +3459,10 @@ export interface ForgetIdResult {
   error?: string | null;
   message?: string | null;
   correlation_id?: string | null;
+  /** The deleted memory's context (v0.209.0+); absent on other rows. */
+  context_id?: string | null;
+  /** That context's name (v0.209.0+); absent on other rows. */
+  context_name?: string | null;
   [key: string]: unknown;
 }
 
@@ -3400,7 +3473,11 @@ export interface ForgetIdResult {
  * committed on its own. `status` is `success` or `partial` (an id failed);
  * `memory_ids` lists the deleted ids and `deleted_count` / `succeeded`
  * count them, `failed` counts the `error` rows. Of the context echo,
- * `forget` sends `context_id` and `context_name` only.
+ * `forget` sends `context_id` and `context_name` only: from memory-cloud
+ * v0.209.0 (#3224) the context the deleted memories lived in, and `null`
+ * when they lived in several (read each row's own pair then); with nothing
+ * deleted, the call's context. `help` (v0.208.0+, #3216) names
+ * `restore_memory` when something was deleted.
  */
 export interface ForgetBatchResult extends ContextEcho {
   /** @default "success" */
@@ -3413,6 +3490,38 @@ export interface ForgetBatchResult extends ContextEcho {
   succeeded: number;
   skipped: number;
   failed: number;
+  /** How to bring a deleted memory back (v0.208.0+); absent when nothing was deleted. */
+  help?: string | null;
+  session_id?: string | null;
+}
+
+/**
+ * Reply of the `restore_memory` MCP tool (memory-cloud v0.208.0+,
+ * memory-cloud#3216), from `KaguraClient.restoreMemory`.
+ *
+ * `restored` is `true` when the memory came back and `false` when it was
+ * not deleted (nothing changed): a normal reply, not an error. `version` is
+ * the memory's version after the call and `embedding_status` its
+ * embedding state (`pending` until a restored memory is re-embedded, which
+ * is when `recall` finds it again). `edges_restored` is always `false`: the
+ * graph edges the delete removed stay removed, and `note` says what that
+ * means for `supersedes` links; on a restore `help` names the
+ * `createEdge` call that relinks them. `session_id` comes with a session.
+ * Of the context echo, `restore_memory` sends `context_id` and
+ * `context_name` only: the context the memory lives in. Keys a newer
+ * server adds pass through.
+ */
+export interface RestoreMemoryResult extends ContextEcho {
+  /** @default "success" */
+  status?: string;
+  restored: boolean;
+  memory_id: string;
+  version: number;
+  embedding_status: string;
+  /** Always `false` on memory-cloud 0.208.0 – 0.210.0. @default false */
+  edges_restored?: boolean;
+  note: string;
+  help?: string | null;
   session_id?: string | null;
 }
 
@@ -3525,8 +3634,11 @@ export interface RevisionsPage extends ContextEcho {
  * `already_forgotten`, and from v0.193.0 (#3091) `turn_not_private` (a
  * forgotten stored turn stays deleted: its context is no longer private or
  * has a share key) and `turn_pool_full` (the workspace's turn pool has no
- * room), …). `fields` are the fields a `restore` puts back.
- * Plain `string` throughout; keys a newer server adds pass through.
+ * room), …). From v0.209.0 (#3223) `action` is also `blocked`, with
+ * `cause` `memory_limit`: a forgotten memory the plan's memory limit has no
+ * room for stays deleted (see {@link SessionRollbackBlocked}). `fields` are
+ * the fields a `restore` puts back. Plain `string` throughout; keys a newer
+ * server adds pass through.
  */
 export interface SessionRollbackItem {
   memory_id: string;
@@ -3544,8 +3656,12 @@ export interface SessionRollbackItem {
  * What one `rollback_session` call reversed, skipped and failed.
  *
  * `skipped_items` are `{memory_id, kind, cause}` objects and `errors` one
- * line per failed item (with its correlation id). Counters a newer server
- * adds pass through.
+ * line per failed item (with its correlation id). From memory-cloud
+ * v0.209.0 (#3223) `blocked` counts the forgotten memories the plan's
+ * memory limit kept deleted this call and `blocked_items` lists them as
+ * `{memory_id, kind, cause: "memory_limit"}`; `blocked` is not added to
+ * `totals`, since every call counts such a memory again until it fits.
+ * Counters a newer server adds pass through.
  */
 export interface SessionRollbackSummary {
   /** @default 0 */
@@ -3564,8 +3680,38 @@ export interface SessionRollbackSummary {
   points_requeued?: number;
   /** @default [] */
   skipped_items?: Record<string, unknown>[];
+  /** Forgotten memories the memory limit kept deleted this call (v0.209.0+). @default 0 */
+  blocked?: number;
+  /** `{memory_id, kind, cause}` of each, `cause` `memory_limit` (v0.209.0+). @default [] */
+  blocked_items?: Record<string, unknown>[];
   /** @default [] */
   errors?: string[];
+  [key: string]: unknown;
+}
+
+/**
+ * `rollback_session`'s `blocked` block (memory-cloud v0.209.0+, #3223), on
+ * {@link SessionRollbackResult.blocked} and
+ * `KaguraPartialSessionRollbackError.blocked`.
+ *
+ * Forgotten memories a rollback would bring back, but the plan's memory
+ * limit has no room for, stay deleted: `count` of them, with the
+ * workspace's `current` memory count and its `limit` and the `remedies`
+ * (`cleanup`, `upgrade`, `admin`, as on a memory-cap refusal). `cause` is
+ * `memory_limit`. Neither a skip nor a failure: their events stay
+ * unhandled, so the rollback is not complete, and a call after space was
+ * freed restores them. On a dry run it is a forecast from the counts
+ * before the rollback. Absent when nothing was blocked. Keys a newer
+ * server adds pass through.
+ */
+export interface SessionRollbackBlocked {
+  /** `memory_limit`; a plain `string`. */
+  cause: string;
+  count: number;
+  current?: number | null;
+  limit?: number | null;
+  /** @default [] */
+  remedies?: string[];
   [key: string]: unknown;
 }
 
@@ -3573,11 +3719,16 @@ export interface SessionRollbackSummary {
  * Reply of the `rollback_session` MCP tool (memory-cloud v0.113.0+,
  * #2044), from `KaguraClient.rollbackSession`.
  *
- * `status` is `dry_run` (`plan` counts per action and `items` lists up to
- * 100 planned memories, `items_truncated` past that), or after a real run
+ * `status` is `dry_run` (`plan` counts per action, `blocked` among them
+ * from memory-cloud v0.209.0, and `items` lists up to 100 planned
+ * memories, `items_truncated` past that), or after a real run
  * `rolled_back` / `in_progress` (`remaining` events left: call again with
  * the same arguments), with `summary` for this call and `totals` for every
- * call of the rollback so far. The mode echo is `session_id`, or the
+ * call of the rollback so far. From memory-cloud v0.209.0 (#3223) a real
+ * run can also be `blocked`: only forgotten memories the plan's memory
+ * limit has no room for are left, and calling again before space is freed
+ * restores none of them (`blocked` says how many). The mode echo is
+ * `session_id`, or the
  * effective `since` / `until` of a window (v0.114.0+, #2121); `until_from:
  * "unfinished_rollback"` says the `until` is an earlier call's. Plain
  * `string` statuses.
@@ -3602,5 +3753,12 @@ export interface SessionRollbackResult extends ContextEcho {
   rollback_status?: string | null;
   summary?: SessionRollbackSummary | null;
   totals?: Record<string, unknown> | null;
+  /**
+   * The forgotten memories the plan's memory limit kept deleted
+   * (memory-cloud v0.209.0+, #3223), on a `blocked` reply, on an
+   * `in_progress` one while other work remains, and as a forecast on a dry
+   * run. Absent when nothing was blocked and on an older server.
+   */
+  blocked?: SessionRollbackBlocked | null;
   help?: string | null;
 }

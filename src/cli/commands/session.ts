@@ -16,8 +16,8 @@
  */
 
 import { pythonOptionNames } from "../../client.js";
-import { KaguraError } from "../../errors.js";
-import { isRecord } from "../../http.js";
+import { excMessage, KaguraError } from "../../errors.js";
+import { isRecord, normalizeNotices } from "../../http.js";
 import type { BootstrapComponentName, BootstrapFormat, ListOrderBy } from "../../models.js";
 import { modelDumpOf } from "../../modelDumpView.js";
 import { pyStr, pyTruthy } from "../../python.js";
@@ -31,7 +31,14 @@ import {
 import { MAX_CHARS_MAX, MAX_CHARS_MIN } from "../../responseBudget.js";
 import { examples, rejectExtraArgs, requireArg, type Command, type CommandDeps } from "../command.js";
 import { formatDumpsJson } from "../modelDump.js";
-import { optionalChoice, optionalRanged, parseJsonObject, parseTags, refuseNonFinite } from "../parse.js";
+import {
+  CliUsageError,
+  optionalChoice,
+  optionalRanged,
+  parseJsonObject,
+  parseTags,
+  refuseNonFinite,
+} from "../parse.js";
 import type { FlagSpec } from "../parseArgs.js";
 import { runClientCommand } from "../runClientCommand.js";
 
@@ -94,6 +101,32 @@ const BOOTSTRAP_MAX_CHARS: FlagSpec = {
   help: "Response budget in characters, 2000-100000 (below 10000 needs server v0.115.0+; default 20000)",
 };
 
+/**
+ * `bootstrap --notices off` (python-sdk#349): `?notices=off` on the MCP URL
+ * of this one call, whichever credential source resolved it, stored
+ * nowhere. memory-cloud v0.161.0+ (#2762) then leaves service notices out of
+ * the reply, so a cron job or CI step does not use up a person's notices.
+ */
+const NOTICES: FlagSpec = {
+  name: "notices",
+  type: "value",
+  metavar: "off",
+  help:
+    "Add ?notices=off to the MCP URL of this call (server v0.161.0+): the reply carries no service " +
+    "notices and uses none up. For headless runs (cron, CI) with a person's credential; 'off' is the " +
+    "only value, and without it notices stay on.",
+};
+
+/** `--notices`: only `off`, in any case and trimmed, as `setup … --notices` reads it. */
+function parseNotices(raw: string | undefined): string | undefined {
+  if (raw === undefined) return undefined;
+  try {
+    return normalizeNotices(raw);
+  } catch (e) {
+    throw new CliUsageError(`Invalid value for '--notices': ${excMessage(e)}`);
+  }
+}
+
 const bootstrap: Command = {
   summary: "Open a session on one context in one call (server v0.93.0+).",
   description:
@@ -106,10 +139,11 @@ const bootstrap: Command = {
       "bootstrap --since 7d --format index --max-chars 5000",
       "bootstrap -c dev --include pinned,changes --since 2026-11-01",
     ),
-  spec: { flags: [CONTEXT_ID, SINCE, INCLUDE, FORMAT, BOOTSTRAP_MAX_CHARS] },
+  spec: { flags: [CONTEXT_ID, SINCE, INCLUDE, FORMAT, BOOTSTRAP_MAX_CHARS, NOTICES] },
   run: async (deps, args) => {
     const format = optionalChoice(args, FORMAT, BOOTSTRAP_FORMATS);
     const maxChars = optionalRanged(args, BOOTSTRAP_MAX_CHARS);
+    const notices = parseNotices(args.values.notices);
     rejectExtraArgs(args);
     const since = args.values.since;
     // The client checks the lane names, as in Python.
@@ -130,7 +164,10 @@ const bootstrap: Command = {
           }),
         ),
       // Python dumps it by alias, which only `components.upcoming.from` has.
-      { format: dump(BOOTSTRAP_RESPONSE, "bootstrap") },
+      {
+        format: dump(BOOTSTRAP_RESPONSE, "bootstrap"),
+        ...(notices !== undefined ? { mcpQuery: { notices } } : {}),
+      },
     );
   },
 };
@@ -143,8 +180,9 @@ const changes: Command = {
   args: "SINCE",
   description:
     "  SINCE is ISO 8601 (naive = UTC). Events are created, updated, superseded\n" +
-    "  (with superseded_by) and forgotten; a forgotten memory's events carry no\n" +
-    "  summary. Page on with --cursor while has_more is true.\n\n" +
+    "  (with superseded_by), forgotten and restored (server v0.208.0+); a forgotten\n" +
+    "  memory's events carry no summary. Page on with --cursor while has_more is\n" +
+    "  true.\n\n" +
     examples(
       "changes 2026-11-01T00:00:00Z",
       "changes 2026-11-01 --kinds created,forgotten --limit 20",
@@ -158,8 +196,9 @@ const changes: Command = {
         name: "kinds",
         type: "value",
         help:
-          "Comma-separated kinds: created,updated,superseded,forgotten " +
-          "(with --session-id/--by-me: created,updated,forgotten,restored). Default: all",
+          "Comma-separated kinds: created,updated,superseded,forgotten,restored " +
+          "(restored without --session-id/--by-me needs server v0.208.0+; with them, " +
+          "no superseded). Default: all",
       },
       CURSOR,
       CHANGES_LIMIT,

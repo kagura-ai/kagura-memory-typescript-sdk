@@ -91,6 +91,9 @@ describe("session commands", () => {
   it("forget --help shows --ids and -k without a default of its own (Python CLI 0.44.0)", async () => {
     const h = harness();
     expect(await runCli(["forget","--help"], h.deps)).toBe(0);
-    expect(h.out.join("\n")).toBe(pythonHelp("forget"));
+    // The options are Python's; the description also names `restore`
+    // (memory-cloud v0.208.0, #181), fixed in the help exception fixture.
+    const options = (help: string) => help.slice(help.indexOf("Options:"));
+    expect(options(h.out.join("\n"))).toBe(options(pythonHelp("forget")));
   });
 });

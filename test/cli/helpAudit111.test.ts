@@ -20,9 +20,9 @@ function registered(): Map<string, Command | CommandGroup> {
  * Commands newer than Python 0.44.0, so absent from its oracle: each one's
  * complete output is fixed in the exception fixture instead
  * (docs/cli-help-differences.md). `workspace list` is the Python CLI
- * 0.49.0's (#154).
+ * 0.49.0's (#154); `restore` follows memory-cloud v0.208.0 (#181).
  */
-const NEWER_THAN_ORACLE = ["workspace list"];
+const NEWER_THAN_ORACLE = ["restore", "workspace list"];
 
 /**
  * Option ranges changed after Python 0.44.0, by `<command> <option name>`:

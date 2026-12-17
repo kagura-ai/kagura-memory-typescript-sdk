@@ -25,6 +25,8 @@ The audit test also checks that no registered command escapes this comparison.
 | `auth revoke-key` | Usage/description wording. |
 | `auth status` | Usage/description wording. |
 | `auth token` | Usage/description wording. |
+| `bootstrap` | option text, metavar, default wording, or switch grouping: `--notices off` (python-sdk#349, #181). |
+| `changes` | Usage/description wording, and option text: `--kinds TEXT` names `restored` outside `--session-id` / `--by-me` (memory-cloud#3216, #181). |
 | `context list` | Usage/description wording; option text, metavar, default wording, or switch grouping: `--workspace-id TEXT` (#154). |
 | `context search-config` | Usage/description wording; option text, metavar, default wording, or switch grouping: `--fusion [auto\|rrf\|weighted]` (#154), `--user-facts-lane`, `--no-user-facts-lane` (memory-cloud#3014), `--user-fact-mark [auto\|off]` (memory-cloud#3095, #166), `--rerank`, `--no-rerank`, `--content-chunks`, `--no-content-chunks`, `--rerank / --no-rerank`, `--content-chunks / --no-content-chunks`; `--llm-selector / --no-llm-selector` removed (memory-cloud#3077, #162). |
 | `context update` | option text, metavar, default wording, or switch grouping: `--lock`, `--unlock`, `--lock / --unlock`. |
@@ -34,6 +36,7 @@ The audit test also checks that no registered command escapes this comparison.
 | `explore` | option text, metavar, default wording, or switch grouping: `-d, --depth INTEGER`, `-w, --min-weight FLOAT`. |
 | `files list` | option text, metavar, default wording, or switch grouping: `--scope [all\|workspace]`, `--binding-context-id TEXT`. |
 | `files upload` | Usage/description wording. |
+| `forget` | Usage/description wording: the first paragraph names `kagura-memory restore MEMORY_ID` (memory-cloud#3216, #181). |
 | `guardrails digest` | option text, metavar, default wording, or switch grouping: `--profile TEXT`. |
 | `ingest` | Python's optional URL/local-file ingest command is not implemented in this SDK; it is absent from the root list. |
 | `list` | option text, metavar, default wording, or switch grouping: `--order-by [updated_at\|created_at\|importance\|observed_at\|event_start]`, `--order-by [updated_at\|created_at\|importance\|observed_at]`. |
@@ -49,6 +52,7 @@ The audit test also checks that no registered command escapes this comparison.
 | `resource tokens list` | option text, metavar, default wording, or switch grouping: `-l, --limit INTEGER`. |
 | `resource tokens revoke` | Usage/description wording. |
 | `resource tokens update` | Usage/description wording; option text, metavar, default wording, or switch grouping: `-d, --description TEXT`, `-q, --quota INTEGER RANGE`, `-q, --quota INTEGER`. |
+| `restore` | Not in Python 0.44.0 (memory-cloud v0.208.0, #181); its complete output is fixed in the exception fixture. |
 | `secret` | Usage/description wording; subcommand list or summaries. |
 | `secret delete` | Usage/description wording; option text, metavar, default wording, or switch grouping: `-y, --yes`. |
 | `secret get` | option text, metavar, default wording, or switch grouping: `-o, --output FILE`, `--reveal`, `--version INTEGER`, `--profile TEXT`. |
@@ -115,6 +119,26 @@ fixed in the exception fixture.
 are the Python CLI's options of the same names (python-sdk #367), newer than
 the oracle; their help text, the description paragraph about them and the
 example are fixed in the exception fixture.
+
+`restore MEMORY_ID` (memory-cloud v0.208.0, memory-cloud#3216, #181) is
+newer than the oracle: the audit test lists it as newer and checks its page
+against the exception fixture, and the root page lists it. `forget`'s first
+paragraph names it.
+
+Output, not help: the Python CLI prints the newer optional reply fields as
+`null` when the server did not send them, where this SDK leaves out what
+the server did not send: `forget --ids` rows' `context_id` /
+`context_name`, `forget`'s `help`, and a session rollback's `blocked`
+(`rollbackSession`; this CLI has no session rollback command).
+
+`bootstrap --notices off` (memory-cloud v0.161.0+, python-sdk#349, #181) puts
+`?notices=off` on the MCP URL of that one call, whichever credential source
+resolved it; the option is newer than the oracle, and the page is fixed in the
+exception fixture.
+
+`changes`' description and `--kinds` help name the `restored` kind, which
+memory-cloud v0.208.0 (#3216) lists outside `--session-id` / `--by-me` too;
+the page is fixed in the exception fixture.
 
 `recall --verbosity minimal` and recall's `--max-chars` from 2000
 (memory-cloud v0.202.0, #178) are newer than the oracle: the `--verbosity`

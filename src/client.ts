@@ -119,10 +119,12 @@ import type {
   ChangesSinceResponse,
   ForgetBatchResult,
   GuideResponse,
+  RestoreMemoryResult,
   ListMatchingResponse,
   ListOrderBy,
   RememberBatchResult,
   RevisionsPage,
+  SessionRollbackBlocked,
   SessionRollbackResult,
   SessionRollbackSummary,
   StoreTurns,
@@ -141,10 +143,12 @@ import {
   PLAN_HEADROOM_NOTICE,
   readableEntries,
   REMEMBER_BATCH_RESULT,
+  RESTORE_MEMORY_RESULT,
   REVISIONS_PAGE,
   readablePairs,
   SERVICE_NOTICE,
   SERVICE_NOTICE_LENIENT_KEYS,
+  SESSION_ROLLBACK_BLOCKED,
   SESSION_ROLLBACK_RESULT,
   SESSION_ROLLBACK_SUMMARY,
   STORE_TURNS,
@@ -599,7 +603,8 @@ export interface RecallOptions {
    * Keep memories whose event falls at or after this day (inclusive): a
    * memory carries the date of the event it describes as
    * `details.event_start` / `details.event_end`, which the server resolves
-   * from `details.event_phrase` (memory-cloud v0.152.0+, #2722 / #2724). An
+   * from `details.event_phrase` (memory-cloud v0.152.0+, #2722 / #2724;
+   * Japanese phrases such as `来週末` from v0.208.0, #3213). An
    * ISO 8601 date or datetime; a datetime counts as its UTC day. A memory
    * matches when its event range overlaps the window, and a memory without
    * an event date never matches. Sent as `filters.event_after`, the same as
@@ -746,7 +751,11 @@ export interface UpdateMemoryOptions {
    * memory carrying `details.tool_trigger` runs first (context editor or
    * above, a user credential) as `not_writable`. A candidate written after
    * this memory is refused (`newer_candidate`); `createEdge` /
-   * `updateEdge` apply no direction check. Only `true` is sent.
+   * `updateEdge` apply no direction check. From v0.207.0 (#3210) a
+   * candidate already replaced is refused too (`target_superseded`;
+   * `supersede_candidate.target_superseded_by` / `already_current` show it
+   * beforehand), and `supersede_target_busy` is a retryable refusal. Only
+   * `true` is sent.
    */
   acceptSupersedeCandidate?: boolean;
   /** `true` keeps `persistence.detail` (memory-cloud v0.93.0+, #1851). Only `true` is sent. */
@@ -1311,8 +1320,10 @@ export interface ChangesSinceOptions {
   until?: string | Date;
   /**
    * Kinds to include, a non-empty subset of `created`, `updated`,
-   * `superseded`, `forgotten` — or, with `sessionId` / `byMe`, of
-   * `created`, `updated`, `forgotten`, `restored`. Omit for all.
+   * `superseded`, `forgotten`, `restored` — or, with `sessionId` / `byMe`,
+   * of `created`, `updated`, `forgotten`, `restored`. Outside those two,
+   * `restored` needs memory-cloud v0.208.0+ (#3216); an older server
+   * refuses it there (`validation_error`). Omit for all.
    */
   kinds?: readonly string[];
   /** `next_cursor` of the previous page. */
@@ -1486,6 +1497,17 @@ export interface ForgetByIdsOptions {
   memoryId?: undefined;
   query?: undefined;
   k?: undefined;
+}
+
+export interface RestoreMemoryOptions {
+  /** UUID of the memory `forget` deleted. */
+  memoryId: string;
+  /**
+   * Restore it only if it is in this context — a filter, sent only when
+   * set. Omitted, the memory is found wherever it is: `forget` deletes by
+   * id in any context, so no default context is ever filled in.
+   */
+  contextId?: string;
 }
 
 export interface DescribeToolsOptions {
@@ -2569,22 +2591,26 @@ function optInt(value: unknown): number | null {
  * committed, so a field the SDK cannot read is `null` rather than a second
  * error that would hide it.
  */
+/** `value` as sent when `model` reads it, else `null` (absent, `null` or unreadable). */
+function readableOrNull<T>(value: unknown, model: Model): T | null {
+  if (value === undefined || value === null) return null;
+  try {
+    readModel(value, model, "rollback_session");
+    return value as T;
+  } catch (drift) {
+    if (!(drift instanceof KaguraResponseError)) throw drift;
+    return null;
+  }
+}
+
 function partialSessionRollbackError(result: ToolResult): KaguraPartialSessionRollbackError {
   const message = Object.prototype.hasOwnProperty.call(result, "message") ? pyStr(result.message) : "Unknown error";
-  let sessionSummary: SessionRollbackSummary | null = null;
-  if (result.summary !== undefined && result.summary !== null) {
-    try {
-      readModel(result.summary, SESSION_ROLLBACK_SUMMARY, "rollback_session");
-      sessionSummary = result.summary as SessionRollbackSummary;
-    } catch (drift) {
-      if (!(drift instanceof KaguraResponseError)) throw drift;
-    }
-  }
   const err = new KaguraPartialSessionRollbackError(`rollback_session failed (partial_rollback): ${message}`, {
-    sessionSummary,
+    sessionSummary: readableOrNull<SessionRollbackSummary>(result.summary, SESSION_ROLLBACK_SUMMARY),
     totals: isRecord(result.totals) ? result.totals : null,
     rollbackId: optInt(result.rollback_id),
     remaining: optInt(result.remaining),
+    blocked: readableOrNull<SessionRollbackBlocked>(result.blocked, SESSION_ROLLBACK_BLOCKED),
   });
   return annotateServerError(err, "partial_rollback", mcpEnvelopeFields(result));
 }
@@ -4771,6 +4797,14 @@ export class KaguraClient {
    *   different declared edge between the pair (`details.existing_edge`;
    *   nothing written), or `"validation_error"` for an accept with no live
    *   suggestion.
+   * @throws KaguraError with `code` `"target_superseded"` when an accept's
+   *   candidate is already replaced (memory-cloud v0.207.0+, #3210; nothing
+   *   written): `details.target_superseded_by` names the current memory
+   *   when the caller may see it, `details.already_current: true` says this
+   *   memory already heads that chain, and `help` says which edge to create
+   *   or to dismiss the suggestion. `"supersede_target_busy"` is
+   *   `retryable`: another write holds the candidate, so send the same call
+   *   again in a moment.
    */
   async updateMemory(options: UpdateMemoryOptions): Promise<UpdateMemoryResult> {
     const { details, detailsPatch, observed, expectedVersion } = checkUpdateMemoryOptions(options, argNamesOf(options));
@@ -4842,10 +4876,13 @@ export class KaguraClient {
 
   /**
    * Soft-delete memories by a specific memoryId, a list of memoryIds or a
-   * search query. The rows are kept, but not restorable through the API,
-   * until the deployment's cleanup window passes
-   * (`CLEANUP_DELETED_MEMORIES_RETENTION_DAYS`, default 30 days; Sleep
-   * retention can purge sooner, and `0` turns the sweep off).
+   * search query. The rows are kept until the deployment's cleanup window
+   * passes (`CLEANUP_DELETED_MEMORIES_RETENTION_DAYS`, default 30 days;
+   * Sleep retention can purge sooner, and `0` turns the sweep off). Until
+   * then {@link restoreMemory} brings one back by its id (memory-cloud
+   * v0.208.0+, #3216), without its graph edges; an older server has no way
+   * back through the API. From v0.208.0 a reply that deleted something
+   * carries `help` naming `restore_memory`.
    *
    * The silent skip is per target, for a caller who may write to the
    * workspace: a target that caller may not delete, or one already gone,
@@ -4867,6 +4904,12 @@ export class KaguraClient {
    * (`invalid_argument`, v0.82.0+). Since memory-cloud v0.113.0 (#2044)
    * either reply adds `session_id` when the request has a session (for
    * {@link changesSince} / {@link rollbackSession}).
+   *
+   * The reply's `context_id` / `context_name` name the context the deleted
+   * memory lived in (memory-cloud v0.209.0+, #3224; an older server named
+   * the call's context). With `memoryIds` each deleted row carries its own
+   * pair, and the top-level pair is `null` when the deletions were in
+   * several contexts.
    *
    * @throws KaguraPermissionError for a workspace viewer, which has
    *   read-only access (`requiredRole: "member"`).
@@ -4910,6 +4953,72 @@ export class KaguraClient {
       args.k = options.k ?? 10;
     }
     return this.callToolChecked("forget", args);
+  }
+
+  /**
+   * Bring back one memory {@link forget} deleted (memory-cloud v0.208.0+,
+   * memory-cloud#3216), until the deployment's cleanup purge removes it
+   * (`CLEANUP_DELETED_MEMORIES_RETENTION_DAYS`, 30 days by default).
+   *
+   * Calls the `restore_memory` MCP tool. The memory counts against the
+   * plan's memory limit again and is searchable once re-embedded. Its graph
+   * edges do not come back: an older memory it superseded shows in recall
+   * beside it again, as does this one if a newer memory superseded it;
+   * relink with `createEdge` (`help` names the call). `changesSince` lists
+   * the restore as a `restored` event.
+   *
+   * `contextId` is a filter, sent only when set: omitted, the memory is
+   * restored in whichever context it lives (the reply's `context_id` /
+   * `context_name` name it), since `forget` deletes by id in any context.
+   * No default context is ever filled in. `restored: false` means the
+   * memory was not deleted and nothing changed; it is a normal reply.
+   *
+   * The REST twin `POST /api/v1/memory/{memory_id}/restore` is not wrapped.
+   *
+   * @throws Error before any request if `memoryId` is not a string or not a
+   *   UUID (as `forget({ memoryIds })` checks each id). It is sent as given.
+   * @throws KaguraNotFoundError for `memory_not_found`: no such memory, the
+   *   caller may not see or change it, it is outside the given `contextId`,
+   *   or the purge removed it (`changesSince` lists the ids `forget`
+   *   deleted, kind `forgotten`).
+   * @throws KaguraError with `code` `"not_restorable"` and
+   *   `details.reason`, the memory was removed another way:
+   *   `merged_by_sleep` (undo the Sleep run with {@link rollbackSleepRun}),
+   *   `resource_row`, `author_erased`, `rolled_back` (by
+   *   {@link rollbackSession}), `replaced` (a newer memory with the same
+   *   `external_id`), `turn_not_private` or `not_forgotten`.
+   * @throws KaguraQuotaError at the plan's memory limit (`quotaType`
+   *   `memories`), or for a stored conversation turn when the stored-turn
+   *   pool is full (`quotaType` `turn_memories`).
+   * @throws KaguraPermissionError for a workspace viewer, or a tool
+   *   guardrail below context editor.
+   * @throws KaguraError with `code` `"validation_error"` for a tool
+   *   guardrail restored with an agent-bound key.
+   * @throws KaguraError with `code` `"unknown_tool"` on a server before
+   *   v0.208.0, which has no such tool.
+   * @throws KaguraResponseError when the reply does not match the model
+   *   (`operation` `"restore_memory"`).
+   */
+  async restoreMemory(options: RestoreMemoryOptions): Promise<RestoreMemoryResult> {
+    const memoryId: unknown = options.memoryId;
+    const name = optionLabel(options, "memoryId");
+    if (typeof memoryId !== "string") {
+      throw new Error(`${name} must be a string, got ${memoryId === null ? "null" : typeof memoryId}`);
+    }
+    // As forget({ memoryIds }): the server parses it as a UUID
+    // (invalid_memory_id_format). Sent as given.
+    try {
+      parseUuid(memoryId);
+    } catch {
+      throw new Error(`${name} is not a memory UUID: ${JSON.stringify(memoryId)}`);
+    }
+    const args: Record<string, unknown> = { memory_id: memoryId };
+    if (isSet(options.contextId)) {
+      args.context_id = options.contextId;
+    }
+    const result = await this.callToolChecked("restore_memory", args);
+    const read = readModel(result, RESTORE_MEMORY_RESULT, "restore_memory");
+    return retainModelDump(result, RESTORE_MEMORY_RESULT, read) as unknown as RestoreMemoryResult;
   }
 
   /**
@@ -5899,12 +6008,16 @@ export class KaguraClient {
    *
    * Calls the `changes_since` MCP tool (memory-cloud v0.93.0+, #1852): a
    * deterministic memory-level change log — `created`, `updated` (Sleep
-   * maintenance included), `superseded` (with `superseded_by`) and
-   * `forgotten` events — keyset-paged. A soft delete logs `forgotten` only
-   * (v0.98.0+, #1924), and every event of a memory that is forgotten now
-   * has no `summary` (v0.96.0+, #1876). With `sessionId` (v0.113.0+) or
-   * `byMe` (v0.114.0+) the log is the revision lane, where `restored` is a
-   * kind too. No ranking, no embedding, no Hebbian write. In a private
+   * maintenance included), `superseded` (with `superseded_by`),
+   * `forgotten` and `restored` events — keyset-paged. A soft delete logs
+   * `forgotten` only (v0.98.0+, #1924), and every event of a memory that is
+   * forgotten now has no `summary` (v0.96.0+, #1876). With `sessionId`
+   * (v0.113.0+) or `byMe` (v0.114.0+) the log is the revision lane, which
+   * has no `superseded`. `restored` is an un-forget, by {@link restoreMemory}
+   * or a {@link rollbackSession}: listed in the revision lane since v0.113.0
+   * and in the plain lane since v0.208.0 (#3216), whose `forgotten` event
+   * for the memory then leaves the log. No ranking, no embedding, no
+   * Hebbian write. In a private
    * context only the caller's own memories (and a linked account's) are
    * listed. Every option is sent only when set; from memory-cloud v0.82.0 a
    * server older than an option's floor refuses it (`invalid_argument`).
@@ -6207,6 +6320,16 @@ export class KaguraClient {
    * same arguments. Once complete, further calls are refused
    * (`already_rolled_back`) until new writes land.
    *
+   * From memory-cloud v0.209.0 (#3223) a forgotten memory the plan's memory
+   * limit has no room for stays deleted and is reported in `blocked`
+   * ({@link SessionRollbackBlocked}): neither skipped nor failed, its
+   * events stay unhandled. Loop only while `status` is `"in_progress"`;
+   * `"blocked"` means only such memories are left and calling again first
+   * restores none of them: free space first (see `blocked.remedies`:
+   * `cleanup`, then `upgrade` where billing offers one or `admin` where it
+   * does not), then make the same call. A dry run forecasts the block, and an
+   * `in_progress` reply carries it while other work remains.
+   *
    * `dry_run` is always sent, `true` unless `dryRun: false`, so the
    * plan-only default never depends on the server's. `since` / `until`
    * need memory-cloud v0.114.0+ (#2121).
@@ -6219,9 +6342,9 @@ export class KaguraClient {
    *   is not accessible.
    * @throws KaguraPartialSessionRollbackError when some items failed this
    *   call; every other item was handled and saved. `sessionSummary` lists
-   *   the failures in `errors`; `totals`, `rollbackId` and `remaining` come
-   *   with it. Call again with the same arguments to retry the failed
-   *   items.
+   *   the failures in `errors`; `totals`, `rollbackId`, `remaining` and
+   *   (v0.209.0+) `blocked` come with it. Call again with the same
+   *   arguments to retry the failed items.
    * @throws KaguraPermissionError for `permission_denied` (below editor).
    * @throws KaguraError with `code` `no_writes_in_window`,
    *   `already_rolled_back` or `validation_error` (e.g. a window wider than

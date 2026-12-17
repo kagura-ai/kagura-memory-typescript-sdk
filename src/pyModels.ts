@@ -1350,6 +1350,9 @@ const FORGET_ID_RESULT: Model = {
     optional("error", nullable("str")),
     optional("message", nullable("str")),
     optional("correlation_id", nullable("str")),
+    // memory-cloud v0.209.0 (#3224): a deleted row's context.
+    whenSent("context_id", nullable("str")),
+    whenSent("context_name", nullable("str")),
   ],
 };
 
@@ -1366,6 +1369,29 @@ export const FORGET_BATCH_RESULT: Model = {
     required("succeeded", "int"),
     required("skipped", "int"),
     required("failed", "int"),
+    // memory-cloud v0.208.0 (#3216): how to bring a deleted memory back.
+    whenSent("help", nullable("str")),
+    optional("session_id", nullable("str")),
+  ],
+};
+
+/**
+ * A `restore_memory` reply (memory-cloud v0.208.0+, #3216), with the
+ * server's own `RestoreMemoryResponse` fields: what the server always sends
+ * is required, `edges_restored` defaults to `false` as there.
+ */
+export const RESTORE_MEMORY_RESULT: Model = {
+  name: "RestoreMemoryResult",
+  fields: [
+    ...CONTEXT_ECHO_FIELDS,
+    optional("status", "str", "success"),
+    required("restored", "bool"),
+    required("memory_id", "str"),
+    required("version", "int"),
+    required("embedding_status", "str"),
+    optional("edges_restored", "bool", false),
+    required("note", "str"),
+    optional("help", nullable("str")),
     optional("session_id", nullable("str")),
   ],
 };
@@ -1478,7 +1504,23 @@ export const SESSION_ROLLBACK_SUMMARY: Model = {
     optional("chunks_requeued", "int", 0),
     optional("points_requeued", "int", 0),
     optional("skipped_items", listOf("dict"), []),
+    // memory-cloud v0.209.0 (#3223), beyond the Python SDK 0.44.0 model.
+    whenSent("blocked", "int"),
+    whenSent("blocked_items", listOf("dict")),
     optional("errors", listOf("str"), []),
+  ],
+};
+
+/** `rollback_session`'s `blocked` block (memory-cloud v0.209.0+, #3223). */
+export const SESSION_ROLLBACK_BLOCKED: Model = {
+  name: "SessionRollbackBlocked",
+  extra: "allow",
+  fields: [
+    required("cause", "str"),
+    required("count", "int"),
+    optional("current", nullable("int")),
+    optional("limit", nullable("int")),
+    optional("remedies", listOf("str"), []),
   ],
 };
 
@@ -1502,6 +1544,7 @@ export const SESSION_ROLLBACK_RESULT: Model = {
     optional("rollback_status", nullable("str")),
     optional("summary", nullable({ model: SESSION_ROLLBACK_SUMMARY })),
     optional("totals", nullable("dict")),
+    whenSent("blocked", nullable({ model: SESSION_ROLLBACK_BLOCKED })),
     optional("help", nullable("str")),
   ],
 };

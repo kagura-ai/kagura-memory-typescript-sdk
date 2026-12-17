@@ -1,5 +1,74 @@
 # SDK ↔ memory-cloud Compatibility
 
+## 0.28.0
+
+**Min memory-cloud:** 0.75.0 — checked against memory-cloud up to **0.210.0** (parity target: the Python SDK and CLI 0.44.0, checked up to 0.142.0; the new surface follows memory-cloud's own contract at 0.210.0; [#181](https://github.com/kagura-ai/kagura-memory-typescript-sdk/issues/181)).
+
+### What memory-cloud 0.203.0 – 0.210.0 changed for this SDK
+
+The server source at `v0.210.0` (the MCP tool definitions and handlers,
+the restore and session-rollback services, the change log lane) and its
+CHANGELOG from 0.203.0 were compared with this SDK. One MCP tool is new,
+`restore_memory`, and the `core` profile lists 22 tools instead of 21.
+Nothing is removed and no reply loses a field, so the change is additive.
+The changes this SDK acts on are covered by contract tests with mocked
+transports (`test/serverV0210.test.ts`); no call was made through this SDK
+to a live server for this release.
+
+Per-surface floor: **0.161.0** `bootstrap --notices off`; **0.207.0**
+`SupersedeCandidate.target_superseded_by` / `already_current`,
+`ListContextsResponse.matched`; **0.208.0** `KaguraClient.restoreMemory`,
+`kagura-memory restore`, `RecallResult.also_current`, `ForgetBatchResult.help`,
+the `restored` kind outside `sessionId` / `byMe`; **0.209.0**
+`SessionRollbackResult.blocked`, `KaguraPartialSessionRollbackError.blocked`,
+`SessionRollbackSummary.blocked` / `blocked_items`, `ForgetIdResult.context_id`
+/ `context_name`, `RecallAlsoCurrent.dates` / `own_date`.
+
+| Server | Change | This SDK |
+|---|---|---|
+| 0.203.0 | passkey as the second sign-in step (`POST /api/v1/auth/passkeys/mfa/options`, `…/verify`, `mfa_methods` on the password sign-in reply); every action readable in `GET /api/v1/admin/audit-logs` ([memory-cloud#3162](https://github.com/kagura-ai/memory-cloud/issues/3162), [#3163](https://github.com/kagura-ai/memory-cloud/issues/3163)) | not wrapped |
+| 0.203.0 | one `mcp_tool_error` log line per MCP tool error ([memory-cloud#3172](https://github.com/kagura-ai/memory-cloud/issues/3172)) | no change (server log only) |
+| 0.204.0 | second step required for password accounts, password sign-in switch, sign-in records (`GET /api/v1/me/sign-ins`), access events (`GET /api/v1/workspaces/{id}/access-events`, `GET /api/v1/admin/access-events`), audit export (`GET /api/v1/audit/export`), retention and append-only audit trails ([memory-cloud#3162](https://github.com/kagura-ai/memory-cloud/issues/3162) – [#3166](https://github.com/kagura-ai/memory-cloud/issues/3166)) | not wrapped (admin, audit, sign-in and passkey routes) |
+| 0.204.0 | `/api/v1/system/info` adds `features.require_mfa_for_password` and `features.password_login`; `/api/v1/auth/me` adds `mfa_enrolment_required`, `mfa_enforced`, `mfa_password_removal_allowed` | `ServerFeatures` passes them through untyped (its index signature); `auth/me` not wrapped |
+| 0.205.0 – 0.206.0 | MCP calls no longer hold two pooled connections; concurrent first recalls on a new context no longer fail; erasure and admin-write fixes ([memory-cloud#3190](https://github.com/kagura-ai/memory-cloud/issues/3190), [#3197](https://github.com/kagura-ai/memory-cloud/issues/3197)) | no change (replies unchanged) |
+| 0.207.0 | `remember(supersedes=…)` lists the memories still current for the replaced fact as `supersede_sibling` lint entries ([memory-cloud#3210](https://github.com/kagura-ai/memory-cloud/issues/3210)) | pass through (documented on `RememberResult.lint`) |
+| 0.207.0 | `supersede_candidate` on `recall` / `reference` carries `target_superseded_by` or `already_current` ([memory-cloud#3210](https://github.com/kagura-ai/memory-cloud/issues/3210)) | `SupersedeCandidate.target_superseded_by` / `already_current` (optional) |
+| 0.207.0 | `update_memory(accept_supersede_candidate=true)` refuses `target_superseded` (`target_superseded_by` / `already_current`) and the retryable `supersede_target_busy` (REST 409) ([memory-cloud#3210](https://github.com/kagura-ai/memory-cloud/issues/3210)) | plain `KaguraError` with `code`, the fields in `details`, `retryable` read from the envelope; documented on `updateMemory` |
+| 0.207.0 | `list_contexts(name_contains=…)` returns `matched` ([memory-cloud#3211](https://github.com/kagura-ai/memory-cloud/issues/3211)) | `ListContextsResponse.matched` (optional) |
+| 0.207.0 | `recall(order="date")` sorts by the full time of day; the guide says `score` is the value before re-ranking ([memory-cloud#3212](https://github.com/kagura-ai/memory-cloud/issues/3212), [#3211](https://github.com/kagura-ai/memory-cloud/issues/3211)) | no change (rows are returned in the server's order) |
+| 0.208.0 | MCP `restore_memory(memory_id, context_id?)` in the `core` profile (22 tools), and `POST /api/v1/memory/{memory_id}/restore`; refusals `memory_not_found`, `not_restorable` (`reason`), `quota_exceeded` ([memory-cloud#3216](https://github.com/kagura-ai/memory-cloud/issues/3216)) | `KaguraClient.restoreMemory` → `RestoreMemoryResult`; `kagura-memory restore MEMORY_ID` (below); the REST twin is not wrapped |
+| 0.208.0 | `forget` replies that deleted something carry `help` naming `restore_memory` ([memory-cloud#3216](https://github.com/kagura-ai/memory-cloud/issues/3216)) | `ForgetBatchResult.help`; the single form passes it through |
+| 0.208.0 | `changes_since` lists `restored` (a `restore_memory` or `rollback_session` un-forget) without `session_id` / `by_me` too ([memory-cloud#3216](https://github.com/kagura-ai/memory-cloud/issues/3216)) | sent as given; documented on `ChangesSinceOptions.kinds`, `ChangeEvent` and `kagura-memory changes --kinds` |
+| 0.208.0 | `recall` rows carry `also_current` when one fact has two current versions ([memory-cloud#3217](https://github.com/kagura-ai/memory-cloud/issues/3217)) | `RecallResult.also_current` (`RecallAlsoCurrent`, optional) |
+| 0.208.0 | `details.event_phrase` resolves Japanese relative dates; write hints `observed_at_no_offset` and `supersedes_shorter` ([memory-cloud#3213](https://github.com/kagura-ai/memory-cloud/issues/3213), [#3218](https://github.com/kagura-ai/memory-cloud/issues/3218)) | `details` and `observedAt` are sent as given; documented on `RememberResult.lint` |
+| 0.209.0 | `also_current` adds `dates` and `own_date` ([memory-cloud#3228](https://github.com/kagura-ai/memory-cloud/issues/3228)); `event_unresolved` lint entry ([memory-cloud#3229](https://github.com/kagura-ai/memory-cloud/issues/3229)) | `RecallAlsoCurrent.dates` / `own_date` (optional); lint documented |
+| 0.209.0 | `forget` names the deleted memory's own context; a `memory_ids` row carries `context_id` / `context_name`, and the top-level pair is `null` over several contexts ([memory-cloud#3224](https://github.com/kagura-ai/memory-cloud/issues/3224)) | `ForgetIdResult.context_id` / `context_name` (optional); documented on `forget` and `ForgetBatchResult` |
+| 0.209.0 | `rollback_session` keeps a forgotten memory the plan's memory limit has no room for deleted: status `blocked`, block `blocked {cause, count, current, limit, remedies}`, `plan.blocked`, item action `blocked`, `summary.blocked` / `blocked_items` ([memory-cloud#3223](https://github.com/kagura-ai/memory-cloud/issues/3223)) | `SessionRollbackBlocked` on `SessionRollbackResult.blocked` and `KaguraPartialSessionRollbackError.blocked`; `SessionRollbackSummary.blocked` / `blocked_items` |
+| 0.210.0 | dynamic client registration accepts Cursor's native callback; token endpoint logs name why a request failed ([memory-cloud#3207](https://github.com/kagura-ai/memory-cloud/issues/3207), [#3208](https://github.com/kagura-ai/memory-cloud/issues/3208)) | not wrapped (this SDK signs in with the device flow) |
+
+`restoreMemory` never fills `contextId` from a default: `forget` deletes by
+id in whichever context the memory is, so the memory is restored where it
+lives, and a given `contextId` only narrows the search (the server does not
+apply the connection's `?context=` either). `restored: false` (the memory
+was not deleted) is a normal reply. `not_restorable` is a plain
+`KaguraError` with `details.reason` (`merged_by_sleep`, `resource_row`,
+`author_erased`, `rolled_back`, `replaced`, `turn_not_private`,
+`not_forgotten`), the memory cap a `KaguraQuotaError`; no error class is
+new. A server before 0.208.0 answers `unknown_tool`. `kagura-memory restore
+MEMORY_ID [--context-id ID]` prints the `RestoreMemoryResult` and reports
+errors as `forget` does; it never reads `.kagura.json`'s `context_id`.
+
+`rollbackSession`: loop only while `status` is `in_progress`. `blocked`
+means only forgotten memories the memory limit has no room for are left;
+calling again first restores none of them, so free space first (see
+`blocked.remedies`: `cleanup`, then `upgrade` where billing offers one or
+`admin` where it does not), then make the same call. A server before 0.209.0 never sends `blocked`.
+
+`kagura-memory bootstrap --notices off` (the Python CLI's python-sdk#349)
+puts `?notices=off` on the MCP URL of that one call, whichever credential
+source resolved it, and stores it nowhere; any other value is a usage
+error (exit 2). A server before 0.161.0 ignores the parameter.
+
 ## 0.27.0
 
 **Min memory-cloud:** 0.75.0 — checked against memory-cloud up to **0.202.0** (parity target: the Python SDK and CLI 0.44.0, checked up to 0.142.0; the new surface follows memory-cloud's own contract at 0.202.0; [#178](https://github.com/kagura-ai/kagura-memory-typescript-sdk/issues/178)).
