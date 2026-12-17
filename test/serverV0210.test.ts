@@ -14,10 +14,14 @@ import { describe, expect, it } from "vitest";
 import {
   KaguraError,
   KaguraNotFoundError,
+  KaguraPartialSessionRollbackError,
   KaguraQuotaError,
   KaguraResponseError,
   type RestoreMemoryOptions,
   type RestoreMemoryResult,
+  type SessionRollbackBlocked,
+  type SessionRollbackResult,
+  type SessionRollbackSummary,
 } from "../src/index.js";
 import { pythonOptionNames } from "../src/client.js";
 import { runCli, type CliDeps } from "../src/cli/run.js";
@@ -311,5 +315,174 @@ describe("kagura-memory restore MEMORY_ID (v0.208.0)", () => {
     expect(forget.out.join("\n").replace(/\s+/g, " ")).toContain(
       "kagura-memory restore MEMORY_ID brings one back (server v0.208.0+)",
     );
+  });
+});
+
+const SESSION = "mcp-session-1";
+const MEM_B = "c0ffee00-0000-4000-8000-00000000000b";
+
+/** `rollback_session`'s `blocked` block (memory-cloud v0.209.0, #3223). */
+const BLOCKED: SessionRollbackBlocked = {
+  cause: "memory_limit",
+  count: 1,
+  current: 1200,
+  limit: 1200,
+  remedies: ["cleanup", "upgrade"],
+};
+
+/** A real run's `summary` with the two keys v0.209.0 adds. */
+const BLOCKED_SUMMARY = {
+  forgotten: 0,
+  restored: 0,
+  updated_restored: 0,
+  skipped: 0,
+  failed: 0,
+  chunks_requeued: 0,
+  points_requeued: 0,
+  skipped_items: [],
+  blocked: 1,
+  blocked_items: [{ memory_id: MEM_B, kind: "forgotten", cause: "memory_limit" }],
+  errors: [],
+};
+
+function rollbackWired(reply: unknown) {
+  const server = new FakeServer();
+  server.toolResults.rollback_session = reply;
+  return { server, client: makeClient(server) };
+}
+
+describe("rollbackSession blocked (v0.209.0)", () => {
+  it("reads status blocked with the block and the summary counters", async () => {
+    const reply = {
+      status: "blocked",
+      dry_run: false,
+      rollback_status: "in_progress",
+      summary: BLOCKED_SUMMARY,
+      totals: { forgotten: 0, restored: 0, calls: 1 },
+      blocked: BLOCKED,
+      session_id: SESSION,
+      events: 0,
+      remaining: 1,
+      rollback_id: 7,
+      context_id: CTX,
+      context_name: "dev",
+      help: "1 forgotten memory was not restored: the workspace is at its memory limit (1200/1200).",
+    };
+    const { client } = rollbackWired(reply);
+    const result: SessionRollbackResult = await client.rollbackSession({
+      contextId: CTX,
+      sessionId: SESSION,
+      dryRun: false,
+    });
+    expect(result).toEqual(reply);
+    expect(result.status).toBe("blocked");
+    expect(result.blocked).toEqual(BLOCKED);
+    const summary: SessionRollbackSummary = result.summary!;
+    expect(summary.blocked).toBe(1);
+    expect(summary.blocked_items).toEqual(BLOCKED_SUMMARY.blocked_items);
+  });
+
+  it("reads a dry run's blocked forecast, plan.blocked and a blocked item", async () => {
+    const reply = {
+      status: "dry_run",
+      dry_run: true,
+      plan: { forget: 0, restore: 0, unforget: 0, skip: 0, blocked: 1 },
+      items: [{ memory_id: MEM_B, kind: "forgotten", action: "blocked", cause: "memory_limit" }],
+      blocked: BLOCKED,
+      session_id: SESSION,
+      events: 1,
+      remaining: 0,
+    };
+    const { client } = rollbackWired(reply);
+    const result = await client.rollbackSession({ contextId: CTX, sessionId: SESSION });
+    expect(result.plan?.blocked).toBe(1);
+    expect(result.items?.[0]?.action).toBe("blocked");
+    expect(result.blocked?.count).toBe(1);
+  });
+
+  it("reads in_progress with a block while other work remains", async () => {
+    const { client } = rollbackWired({
+      status: "in_progress",
+      dry_run: false,
+      summary: { ...BLOCKED_SUMMARY, forgotten: 3 },
+      blocked: BLOCKED,
+      session_id: SESSION,
+      events: 3,
+      remaining: 40,
+    });
+    const result = await client.rollbackSession({ contextId: CTX, sessionId: SESSION, dryRun: false });
+    expect(result.status).toBe("in_progress");
+    expect(result.blocked?.limit).toBe(1200);
+  });
+
+  it("leaves blocked absent when the server does not send it", async () => {
+    const { client } = rollbackWired({ status: "rolled_back", dry_run: false, session_id: SESSION });
+    const result = await client.rollbackSession({ contextId: CTX, sessionId: SESSION, dryRun: false });
+    expect(result.blocked).toBeUndefined();
+  });
+
+  it("reads a block without current, limit or remedies", async () => {
+    const { client } = rollbackWired({
+      status: "blocked",
+      dry_run: false,
+      blocked: { cause: "memory_limit", count: 2 },
+    });
+    const result = await client.rollbackSession({ contextId: CTX, sessionId: SESSION, dryRun: false });
+    expect(result.blocked).toEqual({ cause: "memory_limit", count: 2 });
+  });
+
+  it("refuses a block it cannot read", async () => {
+    const { client } = rollbackWired({ status: "blocked", dry_run: false, blocked: { count: "many" } });
+    const err = await client
+      .rollbackSession({ contextId: CTX, sessionId: SESSION, dryRun: false })
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(KaguraResponseError);
+  });
+
+  it("puts the block on a partial_rollback error", async () => {
+    const { client } = rollbackWired({
+      status: "error",
+      error: "partial_rollback",
+      message: "Rollback finished this call with 1 failed item(s); summary shows what was reversed.",
+      retryable: true,
+      rollback_status: "partial",
+      summary: { ...BLOCKED_SUMMARY, failed: 1, errors: ["Memory x (restore) failed: db"] },
+      totals: { failed: 1, calls: 1 },
+      blocked: BLOCKED,
+      remaining: 2,
+      rollback_id: 7,
+    });
+    const err = await client
+      .rollbackSession({ contextId: CTX, sessionId: SESSION, dryRun: false })
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(KaguraPartialSessionRollbackError);
+    const partial = err as KaguraPartialSessionRollbackError;
+    expect(partial.blocked).toEqual(BLOCKED);
+    expect(partial.sessionSummary?.blocked).toBe(1);
+  });
+
+  it.each([
+    ["absent", {}],
+    ["unreadable", { blocked: { count: "many" } }],
+  ])("leaves a partial_rollback error's block null when %s", async (_label, extra) => {
+    const { client } = rollbackWired({
+      status: "error",
+      error: "partial_rollback",
+      message: "failed",
+      summary: { failed: 1, errors: ["x"] },
+      ...extra,
+    });
+    const err = (await client
+      .rollbackSession({ contextId: CTX, sessionId: SESSION, dryRun: false })
+      .catch((e: unknown) => e)) as KaguraPartialSessionRollbackError;
+    expect(err).toBeInstanceOf(KaguraPartialSessionRollbackError);
+    expect(err.blocked).toBeNull();
+    expect(err.sessionSummary?.failed).toBe(1);
+  });
+
+  it("takes the block as a constructor option", () => {
+    const err = new KaguraPartialSessionRollbackError("x", { blocked: BLOCKED });
+    expect(err.blocked).toEqual(BLOCKED);
+    expect(new KaguraPartialSessionRollbackError("x").blocked).toBeNull();
   });
 });

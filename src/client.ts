@@ -124,6 +124,7 @@ import type {
   ListOrderBy,
   RememberBatchResult,
   RevisionsPage,
+  SessionRollbackBlocked,
   SessionRollbackResult,
   SessionRollbackSummary,
   StoreTurns,
@@ -147,6 +148,7 @@ import {
   readablePairs,
   SERVICE_NOTICE,
   SERVICE_NOTICE_LENIENT_KEYS,
+  SESSION_ROLLBACK_BLOCKED,
   SESSION_ROLLBACK_RESULT,
   SESSION_ROLLBACK_SUMMARY,
   STORE_TURNS,
@@ -2582,22 +2584,26 @@ function optInt(value: unknown): number | null {
  * committed, so a field the SDK cannot read is `null` rather than a second
  * error that would hide it.
  */
+/** `value` as sent when `model` reads it, else `null` (absent, `null` or unreadable). */
+function readableOrNull<T>(value: unknown, model: Model): T | null {
+  if (value === undefined || value === null) return null;
+  try {
+    readModel(value, model, "rollback_session");
+    return value as T;
+  } catch (drift) {
+    if (!(drift instanceof KaguraResponseError)) throw drift;
+    return null;
+  }
+}
+
 function partialSessionRollbackError(result: ToolResult): KaguraPartialSessionRollbackError {
   const message = Object.prototype.hasOwnProperty.call(result, "message") ? pyStr(result.message) : "Unknown error";
-  let sessionSummary: SessionRollbackSummary | null = null;
-  if (result.summary !== undefined && result.summary !== null) {
-    try {
-      readModel(result.summary, SESSION_ROLLBACK_SUMMARY, "rollback_session");
-      sessionSummary = result.summary as SessionRollbackSummary;
-    } catch (drift) {
-      if (!(drift instanceof KaguraResponseError)) throw drift;
-    }
-  }
   const err = new KaguraPartialSessionRollbackError(`rollback_session failed (partial_rollback): ${message}`, {
-    sessionSummary,
+    sessionSummary: readableOrNull<SessionRollbackSummary>(result.summary, SESSION_ROLLBACK_SUMMARY),
     totals: isRecord(result.totals) ? result.totals : null,
     rollbackId: optInt(result.rollback_id),
     remaining: optInt(result.remaining),
+    blocked: readableOrNull<SessionRollbackBlocked>(result.blocked, SESSION_ROLLBACK_BLOCKED),
   });
   return annotateServerError(err, "partial_rollback", mcpEnvelopeFields(result));
 }
@@ -6278,6 +6284,15 @@ export class KaguraClient {
    * same arguments. Once complete, further calls are refused
    * (`already_rolled_back`) until new writes land.
    *
+   * From memory-cloud v0.209.0 (#3223) a forgotten memory the plan's memory
+   * limit has no room for stays deleted and is reported in `blocked`
+   * ({@link SessionRollbackBlocked}): neither skipped nor failed, its
+   * events stay unhandled. Loop only while `status` is `"in_progress"`;
+   * `"blocked"` means only such memories are left and calling again first
+   * restores none of them: free space (forget memories, or upgrade the
+   * plan), then make the same call. A dry run forecasts the block, and an
+   * `in_progress` reply carries it while other work remains.
+   *
    * `dry_run` is always sent, `true` unless `dryRun: false`, so the
    * plan-only default never depends on the server's. `since` / `until`
    * need memory-cloud v0.114.0+ (#2121).
@@ -6290,9 +6305,9 @@ export class KaguraClient {
    *   is not accessible.
    * @throws KaguraPartialSessionRollbackError when some items failed this
    *   call; every other item was handled and saved. `sessionSummary` lists
-   *   the failures in `errors`; `totals`, `rollbackId` and `remaining` come
-   *   with it. Call again with the same arguments to retry the failed
-   *   items.
+   *   the failures in `errors`; `totals`, `rollbackId`, `remaining` and
+   *   (v0.209.0+) `blocked` come with it. Call again with the same
+   *   arguments to retry the failed items.
    * @throws KaguraPermissionError for `permission_denied` (below editor).
    * @throws KaguraError with `code` `no_writes_in_window`,
    *   `already_rolled_back` or `validation_error` (e.g. a window wider than

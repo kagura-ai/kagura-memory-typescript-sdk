@@ -3555,8 +3555,11 @@ export interface RevisionsPage extends ContextEcho {
  * `already_forgotten`, and from v0.193.0 (#3091) `turn_not_private` (a
  * forgotten stored turn stays deleted: its context is no longer private or
  * has a share key) and `turn_pool_full` (the workspace's turn pool has no
- * room), …). `fields` are the fields a `restore` puts back.
- * Plain `string` throughout; keys a newer server adds pass through.
+ * room), …). From v0.209.0 (#3223) `action` is also `blocked`, with
+ * `cause` `memory_limit`: a forgotten memory the plan's memory limit has no
+ * room for stays deleted (see {@link SessionRollbackBlocked}). `fields` are
+ * the fields a `restore` puts back. Plain `string` throughout; keys a newer
+ * server adds pass through.
  */
 export interface SessionRollbackItem {
   memory_id: string;
@@ -3574,8 +3577,12 @@ export interface SessionRollbackItem {
  * What one `rollback_session` call reversed, skipped and failed.
  *
  * `skipped_items` are `{memory_id, kind, cause}` objects and `errors` one
- * line per failed item (with its correlation id). Counters a newer server
- * adds pass through.
+ * line per failed item (with its correlation id). From memory-cloud
+ * v0.209.0 (#3223) `blocked` counts the forgotten memories the plan's
+ * memory limit kept deleted this call and `blocked_items` lists them as
+ * `{memory_id, kind, cause: "memory_limit"}`; `blocked` is not added to
+ * `totals`, since every call counts such a memory again until it fits.
+ * Counters a newer server adds pass through.
  */
 export interface SessionRollbackSummary {
   /** @default 0 */
@@ -3594,8 +3601,38 @@ export interface SessionRollbackSummary {
   points_requeued?: number;
   /** @default [] */
   skipped_items?: Record<string, unknown>[];
+  /** Forgotten memories the memory limit kept deleted this call (v0.209.0+). @default 0 */
+  blocked?: number;
+  /** `{memory_id, kind, cause}` of each, `cause` `memory_limit` (v0.209.0+). @default [] */
+  blocked_items?: Record<string, unknown>[];
   /** @default [] */
   errors?: string[];
+  [key: string]: unknown;
+}
+
+/**
+ * `rollback_session`'s `blocked` block (memory-cloud v0.209.0+, #3223), on
+ * {@link SessionRollbackResult.blocked} and
+ * `KaguraPartialSessionRollbackError.blocked`.
+ *
+ * Forgotten memories a rollback would bring back, but the plan's memory
+ * limit has no room for, stay deleted: `count` of them, with the
+ * workspace's `current` memory count and its `limit` and the `remedies`
+ * (`cleanup`, `upgrade`, `admin`, as on a memory-cap refusal). `cause` is
+ * `memory_limit`. Neither a skip nor a failure: their events stay
+ * unhandled, so the rollback is not complete, and a call after space was
+ * freed restores them. On a dry run it is a forecast from the counts
+ * before the rollback. Absent when nothing was blocked. Keys a newer
+ * server adds pass through.
+ */
+export interface SessionRollbackBlocked {
+  /** `memory_limit`; a plain `string`. */
+  cause: string;
+  count: number;
+  current?: number | null;
+  limit?: number | null;
+  /** @default [] */
+  remedies?: string[];
   [key: string]: unknown;
 }
 
@@ -3607,7 +3644,11 @@ export interface SessionRollbackSummary {
  * 100 planned memories, `items_truncated` past that), or after a real run
  * `rolled_back` / `in_progress` (`remaining` events left: call again with
  * the same arguments), with `summary` for this call and `totals` for every
- * call of the rollback so far. The mode echo is `session_id`, or the
+ * call of the rollback so far. From memory-cloud v0.209.0 (#3223) a real
+ * run can also be `blocked`: only forgotten memories the plan's memory
+ * limit has no room for are left, and calling again before space is freed
+ * restores none of them (`blocked` says how many). The mode echo is
+ * `session_id`, or the
  * effective `since` / `until` of a window (v0.114.0+, #2121); `until_from:
  * "unfinished_rollback"` says the `until` is an earlier call's. Plain
  * `string` statuses.
@@ -3632,5 +3673,12 @@ export interface SessionRollbackResult extends ContextEcho {
   rollback_status?: string | null;
   summary?: SessionRollbackSummary | null;
   totals?: Record<string, unknown> | null;
+  /**
+   * The forgotten memories the plan's memory limit kept deleted
+   * (memory-cloud v0.209.0+, #3223), on a `blocked` reply, on an
+   * `in_progress` one while other work remains, and as a forecast on a dry
+   * run. Absent when nothing was blocked and on an older server.
+   */
+  blocked?: SessionRollbackBlocked | null;
   help?: string | null;
 }

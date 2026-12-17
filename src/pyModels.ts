@@ -1499,7 +1499,23 @@ export const SESSION_ROLLBACK_SUMMARY: Model = {
     optional("chunks_requeued", "int", 0),
     optional("points_requeued", "int", 0),
     optional("skipped_items", listOf("dict"), []),
+    // memory-cloud v0.209.0 (#3223), beyond the Python SDK 0.44.0 model.
+    whenSent("blocked", "int"),
+    whenSent("blocked_items", listOf("dict")),
     optional("errors", listOf("str"), []),
+  ],
+};
+
+/** `rollback_session`'s `blocked` block (memory-cloud v0.209.0+, #3223). */
+export const SESSION_ROLLBACK_BLOCKED: Model = {
+  name: "SessionRollbackBlocked",
+  extra: "allow",
+  fields: [
+    required("cause", "str"),
+    required("count", "int"),
+    optional("current", nullable("int")),
+    optional("limit", nullable("int")),
+    optional("remedies", listOf("str"), []),
   ],
 };
 
@@ -1523,6 +1539,7 @@ export const SESSION_ROLLBACK_RESULT: Model = {
     optional("rollback_status", nullable("str")),
     optional("summary", nullable({ model: SESSION_ROLLBACK_SUMMARY })),
     optional("totals", nullable("dict")),
+    whenSent("blocked", nullable({ model: SESSION_ROLLBACK_BLOCKED })),
     optional("help", nullable("str")),
   ],
 };
