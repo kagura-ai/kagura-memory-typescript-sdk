@@ -3382,7 +3382,9 @@ export interface RememberBatchResult extends ContextEcho {
  * oracle) or `error` with `error` / `message`; an id the call's time budget
  * did not reach is `error` with `error: "not_attempted"` (memory-cloud
  * v0.118.0+, #2191): resend it. `correlation_id` comes with a server
- * failure.
+ * failure. From memory-cloud v0.209.0 (#3224) a `deleted` row carries
+ * `context_id` / `context_name`, the context the memory lived in; other
+ * rows have neither.
  */
 export interface ForgetIdResult {
   memory_id: string;
@@ -3390,6 +3392,10 @@ export interface ForgetIdResult {
   error?: string | null;
   message?: string | null;
   correlation_id?: string | null;
+  /** The deleted memory's context (v0.209.0+); absent on other rows. */
+  context_id?: string | null;
+  /** That context's name (v0.209.0+); absent on other rows. */
+  context_name?: string | null;
   [key: string]: unknown;
 }
 
@@ -3400,7 +3406,11 @@ export interface ForgetIdResult {
  * committed on its own. `status` is `success` or `partial` (an id failed);
  * `memory_ids` lists the deleted ids and `deleted_count` / `succeeded`
  * count them, `failed` counts the `error` rows. Of the context echo,
- * `forget` sends `context_id` and `context_name` only.
+ * `forget` sends `context_id` and `context_name` only: from memory-cloud
+ * v0.209.0 (#3224) the context the deleted memories lived in, and `null`
+ * when they lived in several (read each row's own pair then); with nothing
+ * deleted, the call's context. `help` (v0.208.0+, #3216) names
+ * `restore_memory` when something was deleted.
  */
 export interface ForgetBatchResult extends ContextEcho {
   /** @default "success" */
@@ -3413,6 +3423,8 @@ export interface ForgetBatchResult extends ContextEcho {
   succeeded: number;
   skipped: number;
   failed: number;
+  /** How to bring a deleted memory back (v0.208.0+); absent when nothing was deleted. */
+  help?: string | null;
   session_id?: string | null;
 }
 

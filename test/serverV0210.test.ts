@@ -17,6 +17,8 @@ import {
   KaguraPartialSessionRollbackError,
   KaguraQuotaError,
   KaguraResponseError,
+  type ForgetBatchResult,
+  type ForgetIdResult,
   type RestoreMemoryOptions,
   type RestoreMemoryResult,
   type SessionRollbackBlocked,
@@ -484,5 +486,86 @@ describe("rollbackSession blocked (v0.209.0)", () => {
     const err = new KaguraPartialSessionRollbackError("x", { blocked: BLOCKED });
     expect(err.blocked).toEqual(BLOCKED);
     expect(new KaguraPartialSessionRollbackError("x").blocked).toBeNull();
+  });
+});
+
+const CTX_2 = "c0ffee00-0000-4000-8000-000000000003";
+const FORGET_HELP =
+  "restore_memory(memory_id) brings a deleted memory back until the purge (default 30 days), " +
+  "without its graph edges.";
+
+/** `forget(memory_ids=...)` over two contexts, as memory-cloud v0.209.0 answers it. */
+const MIXED_FORGET = {
+  status: "success",
+  deleted_count: 2,
+  memory_ids: [MEM_A, MEM_B],
+  results: [
+    { memory_id: MEM_A, status: "deleted", context_id: CTX, context_name: "dev" },
+    { memory_id: MEM_B, status: "deleted", context_id: CTX_2, context_name: "ops" },
+    { memory_id: "c0ffee00-0000-4000-8000-00000000000c", status: "skipped" },
+  ],
+  count: 3,
+  succeeded: 2,
+  skipped: 1,
+  failed: 0,
+  help: FORGET_HELP,
+  context_id: null,
+  context_name: null,
+};
+
+describe("forget names each deleted memory's context (v0.209.0)", () => {
+  it("types the per-row pair and a null top-level pair over several contexts", async () => {
+    const server = new FakeServer();
+    server.toolResults.forget = MIXED_FORGET;
+    const reply: ForgetBatchResult = await makeClient(server).forget({
+      contextId: CTX,
+      memoryIds: [MEM_A, MEM_B, "c0ffee00-0000-4000-8000-00000000000c"],
+    });
+    expect(reply).toEqual(MIXED_FORGET);
+    const row: ForgetIdResult = reply.results[1]!;
+    expect([row.context_id, row.context_name]).toEqual([CTX_2, "ops"]);
+    expect(reply.results[2]!.context_id).toBeUndefined();
+    expect([reply.context_id, reply.context_name]).toEqual([null, null]);
+    expect(reply.help).toBe(FORGET_HELP);
+  });
+
+  it("prints the rows' contexts and help with forget --ids", async () => {
+    const h = cli();
+    h.server.toolResults.forget = MIXED_FORGET;
+    expect(await runCli(["forget", "--ids", `${MEM_A},${MEM_B}`], h.deps)).toBe(0);
+    const printed = JSON.parse(h.out.join("\n")) as Record<string, unknown>;
+    const unset = { error: null, message: null, correlation_id: null };
+    expect(printed.results).toEqual(MIXED_FORGET.results.map((row) => ({ ...unset, ...row })));
+    // The model's order: the row's own keys, then its context.
+    expect(Object.keys((printed.results as object[])[0]!)).toEqual([
+      "memory_id",
+      "status",
+      "error",
+      "message",
+      "correlation_id",
+      "context_id",
+      "context_name",
+    ]);
+    expect(printed.help).toBe(FORGET_HELP);
+    expect([printed.context_id, printed.context_name]).toEqual([null, null]);
+  });
+
+  it("prints a reply from before v0.208.0 as before", async () => {
+    const h = cli();
+    const { help: _help, ...older } = MIXED_FORGET;
+    h.server.toolResults.forget = {
+      ...older,
+      results: MIXED_FORGET.results.map(({ memory_id, status }) => ({ memory_id, status })),
+    };
+    expect(await runCli(["forget", "--ids", `${MEM_A},${MEM_B}`], h.deps)).toBe(0);
+    const printed = JSON.parse(h.out.join("\n")) as Record<string, unknown>;
+    expect(printed).not.toHaveProperty("help");
+    expect((printed.results as Record<string, unknown>[])[0]).toEqual({
+      memory_id: MEM_A,
+      status: "deleted",
+      error: null,
+      message: null,
+      correlation_id: null,
+    });
   });
 });

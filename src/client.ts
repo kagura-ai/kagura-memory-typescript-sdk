@@ -4890,6 +4890,12 @@ export class KaguraClient {
    * either reply adds `session_id` when the request has a session (for
    * {@link changesSince} / {@link rollbackSession}).
    *
+   * The reply's `context_id` / `context_name` name the context the deleted
+   * memory lived in (memory-cloud v0.209.0+, #3224; an older server named
+   * the call's context). With `memoryIds` each deleted row carries its own
+   * pair, and the top-level pair is `null` when the deletions were in
+   * several contexts.
+   *
    * @throws KaguraPermissionError for a workspace viewer, which has
    *   read-only access (`requiredRole: "member"`).
    * @throws Error before any request: neither `memoryId`, `query` nor

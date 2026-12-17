@@ -1350,6 +1350,9 @@ const FORGET_ID_RESULT: Model = {
     optional("error", nullable("str")),
     optional("message", nullable("str")),
     optional("correlation_id", nullable("str")),
+    // memory-cloud v0.209.0 (#3224): a deleted row's context.
+    whenSent("context_id", nullable("str")),
+    whenSent("context_name", nullable("str")),
   ],
 };
 
@@ -1366,6 +1369,8 @@ export const FORGET_BATCH_RESULT: Model = {
     required("succeeded", "int"),
     required("skipped", "int"),
     required("failed", "int"),
+    // memory-cloud v0.208.0 (#3216): how to bring a deleted memory back.
+    whenSent("help", nullable("str")),
     optional("session_id", nullable("str")),
   ],
 };
