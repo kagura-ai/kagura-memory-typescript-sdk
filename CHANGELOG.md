@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.28.1] - 2026-12-18
+
 ### Fixed
 
 - Each credential is now sent only to a URL from its own source, or to one
@@ -4171,7 +4173,8 @@ Initial release — a TypeScript port of the
 - Dual ESM + CJS builds with bundled `.d.ts`; zero runtime dependencies;
   Node.js >= 18.
 
-[Unreleased]: https://github.com/kagura-ai/kagura-memory-typescript-sdk/compare/v0.28.0...HEAD
+[Unreleased]: https://github.com/kagura-ai/kagura-memory-typescript-sdk/compare/v0.28.1...HEAD
+[0.28.1]: https://github.com/kagura-ai/kagura-memory-typescript-sdk/compare/v0.28.0...v0.28.1
 [0.28.0]: https://github.com/kagura-ai/kagura-memory-typescript-sdk/compare/v0.27.0...v0.28.0
 [0.27.0]: https://github.com/kagura-ai/kagura-memory-typescript-sdk/compare/v0.26.0...v0.27.0
 [0.26.0]: https://github.com/kagura-ai/kagura-memory-typescript-sdk/compare/v0.25.0...v0.26.0
