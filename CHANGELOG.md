@@ -6,6 +6,21 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- `resource ingest`, `ingest-batch` and `import`, and `secret put`,
+  `rotate` and `grant` print one line on stderr, before anything is sent,
+  when the account they run under is the `api_key` of a `.kagura.json` in
+  the current directory (not the home directory; a linked file counts):
+  `Note: this command runs under the api_key in ./.kagura.json (current
+  directory); the value you give goes to that account. To use another
+  account, run it from a directory without a .kagura.json api_key.` The
+  command goes ahead as before, to the default server or to `--mcp-url`.
+  The line names the file, never the key; stdout is unchanged. Not printed
+  for `~/.kagura.json`, `KAGURA_API_KEY` or an OAuth profile, for any
+  other command, or when the command stops because that file's `mcp_url`
+  would choose the server.
+
 ## [0.29.0] - 2026-12-18
 
 Follows memory-cloud v0.211.0 (checked against it).

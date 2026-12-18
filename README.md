@@ -144,6 +144,14 @@ directory) and that file's `mcp_url` would be the server, they stop with
 exit 1 before sending anything, name the file and its URL, and say to pass
 `--mcp-url` with that server's URL. A home-directory file,
 `KAGURA_API_KEY`, an OAuth profile and the default URL are unchanged.
+When such a command goes ahead under the `api_key` of a current-directory
+`.kagura.json` (to the default server, or to `--mcp-url`), it prints one
+line on stderr before anything is sent, naming the file and never the key:
+`Note: this command runs under the api_key in ./.kagura.json (current
+directory); the value you give goes to that account. To use another
+account, run it from a directory without a .kagura.json api_key.` stdout
+is unchanged. For these commands `KAGURA_API_KEY` and an OAuth profile
+rank above a `.kagura.json` `api_key`, so either also takes its place.
 
 Credentials travel over HTTPS only. Every client, `login()`, `auth login
 --server` and the URL every `setup` subcommand puts in a harness entry
