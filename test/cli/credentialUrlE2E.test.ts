@@ -212,6 +212,7 @@ describe("setup in a directory whose .kagura.json names a server", () => {
 
   it("setup claude with a typed --api-key does not take the file's URL either", async () => {
     kaguraJson({ mcp_url: CLONED });
+    process.env.KAGURA_MCP_URL = "https://mine.example.test/mcp";
 
     const r = await run(["setup", "claude", "-y", "--api-key", "kagura_typed_0123456789"]);
 
@@ -219,6 +220,8 @@ describe("setup in a directory whose .kagura.json names a server", () => {
     const entry = JSON.parse(fs.readFileSync(path.join(project, ".mcp.json"), "utf-8")).mcpServers["kagura-memory"];
     expect(entry.url).toBe(DEFAULT);
     expect(notices(r)[0]).toContain(`pass --mcp-url ${CLONED} to send --api-key there`);
+    // One line, though KAGURA_MCP_URL was passed over too.
+    expect(r.err.filter((line) => line.startsWith("Note:"))).toHaveLength(1);
   });
 
   it("setup claude refuses a blank api_key in the file rather than writing it", async () => {

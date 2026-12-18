@@ -741,11 +741,15 @@ function resolveInput(deps: CommandDeps, args: ParsedArgs): SetupInput {
   const baseUrl = urlFor(origin, { flag: urlFlag, file: fileUrl, env: process.env.KAGURA_MCP_URL });
   const label = pathLabel(path.join(projectDir, ".kagura.json"));
   if (resolvedKey && urlFlag === undefined) {
-    printOnce(deps, unusedConfigUrlNotice(label, fileUrl, origin, baseUrl));
-    if (origin === "flag" || (origin === "config" && fileUrl === null)) {
-      const named = origin === "flag" ? "--api-key" : `the api_key in ${label}`;
-      printOnce(deps, unusedEnvUrlNotice(process.env.KAGURA_MCP_URL, named, baseUrl));
-    }
+    // One line at most: the file's mcp_url first, else KAGURA_MCP_URL.
+    const named = origin === "flag" ? "--api-key" : `the api_key in ${label}`;
+    printOnce(
+      deps,
+      unusedConfigUrlNotice(label, fileUrl, origin, baseUrl) ??
+        (origin === "flag" || (origin === "config" && fileUrl === null)
+          ? unusedEnvUrlNotice(process.env.KAGURA_MCP_URL, named, baseUrl)
+          : null),
+    );
   }
   const contextFlag = Boolean(args.values["context-id"]);
   const contextId = args.values["context-id"] || own("context_id") || process.env.KAGURA_CONTEXT_ID || "";
