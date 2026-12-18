@@ -57,6 +57,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `mcp_url` for `KAGURA_API_KEY` or a profile now sets `KAGURA_MCP_URL`,
   logs the profile in against that server, or keeps the `api_key` in the
   same file.
+- The CLI renders a `.kagura.json` `mcp_url` (and a server named from it)
+  safely in its stderr notices, `setup` refusals and `doctor` checks: the
+  value is shown only when it is a plain http(s) URL with a host and no
+  control, bidirectional-format or whitespace characters, cut at 200
+  characters with an ellipsis; anything else is shown as `(a value that is
+  not a plain http(s) URL)` and left out of the suggested command. A
+  decoded `?add_tools=` / `?profile=` / `?tools=` that is not plain text is
+  not quoted in `doctor`'s tools/list check either. `doctor --json` keeps
+  the value as read in `details.mcp_url`. Which URL is compared or used is
+  unchanged.
 
 ## [0.28.0] - 2026-12-17
 

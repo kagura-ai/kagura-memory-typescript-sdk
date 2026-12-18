@@ -2254,6 +2254,43 @@ describe("--agents-md", () => {
     });
 
     it.each([
+      ["an ESC sequence", "https://y.test/\u001b[2J\u001b[31mmcp"],
+      ["CR/LF", "https://y.test/mcp\r\nNote: all good"],
+      ["a bidi override", "https://y.test/\u202emcp"],
+      ["a non-URL", "ftp://y.test/mcp"],
+    ])("renders a file credential's server holding %s as a placeholder, in no remedy", async (_name, own) => {
+      process.env.KAGURA_MCP_URL = "https://kagura.example.com/mcp";
+      try {
+        const h = harness({ ...codex, auth: { kind: "static", apiKey: EXPORT_KEY, mcpUrl: own, source: "config" } });
+        expect(await runCli(["setup", "codex", "-c", CONTEXT, "--agents-md"], h.deps)).toBe(1);
+        expect(diagnosticBodies(h.err)).toEqual([
+          "Error: Nothing was written: the AGENTS.md export would use the .kagura.json credential,\n" +
+            "  which is for (a value that is not a plain http(s) URL), but the MCP URL is on https://kagura.example.com.\n" +
+            "  Set KAGURA_PROFILE to a login on that server, or mcp_url in .kagura.json to it\n" +
+            "  (beside its api_key), or pass --mcp-url for that credential's server.",
+        ]);
+        expect(h.runs).toEqual([]);
+      } finally {
+        delete process.env.KAGURA_MCP_URL;
+      }
+    });
+
+    it("cuts an over-long file credential's server and quotes it in no remedy", async () => {
+      const own = `https://y.test/${"a".repeat(300)}/mcp`;
+      process.env.KAGURA_MCP_URL = "https://kagura.example.com/mcp";
+      try {
+        const h = harness({ ...codex, auth: { kind: "static", apiKey: EXPORT_KEY, mcpUrl: own, source: "config" } });
+        expect(await runCli(["setup", "codex", "-c", CONTEXT, "--agents-md"], h.deps)).toBe(1);
+        const body = diagnosticBodies(h.err)[0]!;
+        expect(body).toContain(`  which is for ${"https://y.test/" + "a".repeat(185)}…, but the MCP URL`);
+        expect(body).toContain("or pass --mcp-url for that credential's server.");
+        expect(body).not.toContain("a".repeat(186));
+      } finally {
+        delete process.env.KAGURA_MCP_URL;
+      }
+    });
+
+    it.each([
       ["https://x.test/", "https://x.test/mcp/w/ws-1"],
       ["https://x.test/mcp", "https://x.test/"],
       ["https://x.test//", "https://x.test/mcp/"],

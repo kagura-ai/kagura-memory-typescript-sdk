@@ -32,6 +32,7 @@ import { meetsMinimum, requireVersion } from "../../versionCheck.js";
 import { rejectExtraArgs, type Command, type CommandDeps } from "../command.js";
 import { noteUnusedConfigUrl } from "../credentialUrl.js";
 import { formatJson } from "../output.js";
+import { isPlainText, showUrl } from "../shownUrl.js";
 import type { FlagSpec } from "../parseArgs.js";
 import type { CliDeps } from "../run.js";
 import { shellQuote } from "./harnessConfig.js";
@@ -240,8 +241,11 @@ function checkMcp(deps: CliDeps, warned: string | null): DoctorCheck[] {
     } catch {
       refused = true;
     }
+    // The file's URL is judged and compared as read, and rendered in the
+    // message by showUrl: the file may be one the user did not write.
+    const shown = showUrl(url).text;
     if (!refused && /^https?:/i.test(normalizeUrl(url))) {
-      checks.push({ section: "mcp", status: "pass", message: `mcp_url is ${url}` });
+      checks.push({ section: "mcp", status: "pass", message: `mcp_url is ${shown}` });
     } else if (url === warned) {
       // The credential resolved from this file, so its URL is the one
       // checkServer warned about: Python's single WARN, exit 0. A file
@@ -252,7 +256,7 @@ function checkMcp(deps: CliDeps, warned: string | null): DoctorCheck[] {
       checks.push({
         section: "mcp",
         status: "fail",
-        message: `mcp_url is not HTTPS: ${url} — credentials would be sent in the clear`,
+        message: `mcp_url is not HTTPS: ${shown} — credentials would be sent in the clear`,
       });
     }
   } else {
@@ -555,6 +559,9 @@ async function checkToolListing(
     shown = view.profile === NO_PROFILE ? "no ?profile=" : `profile ${view.profile}`;
     if (view.add_tools !== undefined) shown += ` + add_tools ${view.add_tools.join(", ")}`;
   }
+  // The query is decoded, and the URL can be a .kagura.json mcp_url: a
+  // view holding a character showUrl would not show is not quoted.
+  if (!isPlainText(shown.replace(/ /g, ""))) shown = "a URL query that is not plain text";
   const details: Record<string, unknown> = { mcp_url: resolved.mcpUrl, ...view };
   let tools: unknown[];
   try {
@@ -670,8 +677,13 @@ async function checkResolvedServer(
   try {
     validateHttpsUrl(resolved.mcpUrl, "MCP URL");
   } catch (e) {
+    // The message quotes the URL, which can be a .kagura.json mcp_url: it
+    // is rendered by showUrl there. `details` keeps it as read, for the
+    // comparison in checkMcp and for JSON readers.
+    const got = normalizeUrl(resolved.mcpUrl);
+    const message = got === "" ? excMessage(e) : excMessage(e).split(got).join(showUrl(got).text);
     return [
-      { section: "mcp", status: "warn", message: excMessage(e), details: { mcp_url: resolved.mcpUrl } },
+      { section: "mcp", status: "warn", message, details: { mcp_url: resolved.mcpUrl } },
       { section: "server", status: "info", message: "Server connectivity check skipped because the MCP URL is insecure" },
     ];
   }

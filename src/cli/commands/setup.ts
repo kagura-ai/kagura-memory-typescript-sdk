@@ -85,6 +85,7 @@ import {
   type CredentialOrigin,
 } from "../credentialUrl.js";
 import { resolveConfig } from "../runClientCommand.js";
+import { showUrl } from "../shownUrl.js";
 import { dryRunContext, lookupContext, unknownContextWarning, validateContextId, type ContextLookup } from "./contextLookup.js";
 import {
   KEY_ENV_VAR,
@@ -1628,15 +1629,18 @@ async function writeUserEntry(
  * `mcp_url` is not its URL (credentialUrl.ts). Without `--mcp-url` it
  * would get that URL, so setup stops before anything is run or written,
  * unless `KAGURA_MCP_URL` (or the default) already names that server.
+ * The file's URL is compared as read and rendered by {@link showUrl}.
  */
 function refuseUserEntryOnFileUrl(input: SetupInput): void {
   const fileUrl = input.urlFromFile;
   if (fileUrl === null) return;
   if (sameUrl(fileUrl, urlFor("env", { env: process.env.KAGURA_MCP_URL }))) return;
+  const shown = showUrl(fileUrl);
   throw new CliError(
     `Nothing was written: the user-scope entry sends $${CLAUDE_KEY_ENV_VAR}, not the api_key in ` +
-      `${input.fileLabel}, so it does not take that file's mcp_url (${fileUrl}); its URL is --mcp-url, ` +
-      `else KAGURA_MCP_URL, else the default. To use that server, pass --mcp-url ${fileUrl}, ` +
+      `${input.fileLabel}, so it does not take that file's mcp_url (${shown.text}); its URL is --mcp-url, ` +
+      "else KAGURA_MCP_URL, else the default. To use that server, " +
+      (shown.pasteable ? `pass --mcp-url ${shown.text}, ` : "pass its URL with --mcp-url, ") +
       "or use --scope project.",
   );
 }
@@ -2429,17 +2433,26 @@ function exportCredential(deps: CliDeps, input: HarnessInput): ResolvedAuth {
     // only KAGURA_MCP_URL moves the credential. A .kagura.json api_key goes
     // to that file's mcp_url, else the default, never to KAGURA_MCP_URL.
     const file = input.config === null ? ".kagura.json" : (configFileLabel(input.config) ?? ".kagura.json");
+    // The credential's server can come from a .kagura.json mcp_url: it is
+    // rendered by showUrl, and compared above as read.
+    const shownOurs = showUrl(ours);
     const fix = envKey
       ? "  Set KAGURA_MCP_URL to that server for KAGURA_API_KEY, or unset\n" +
         "  KAGURA_API_KEY and set KAGURA_PROFILE to a login on it."
       : fileKey
         ? `  Set KAGURA_PROFILE to a login on that server, or mcp_url in ${file} to it\n` +
-          `  (beside its api_key)${input.urlFlag ? "." : `, or pass --mcp-url for ${ours}.`}`
+          `  (beside its api_key)${
+            input.urlFlag
+              ? "."
+              : shownOurs.pasteable
+                ? `, or pass --mcp-url for ${shownOurs.text}.`
+                : ", or pass --mcp-url for that credential's server."
+          }`
         : "  Set KAGURA_PROFILE to a login on that server, or KAGURA_MCP_URL to it for\n" +
           "  KAGURA_API_KEY.";
     throw new CliError(
       `Nothing was written: the AGENTS.md export would use the ${source} credential,\n` +
-        `  which is for ${ours}, but ${input.urlFlag ? "--mcp-url" : "the MCP URL"} is on ${theirs}.\n` +
+        `  which is for ${shownOurs.text}, but ${input.urlFlag ? "--mcp-url" : "the MCP URL"} is on ${theirs}.\n` +
         fix,
     );
   }

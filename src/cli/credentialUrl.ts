@@ -29,6 +29,7 @@ import { DEFAULT_MCP_URL, configCredential } from "../auth/resolve.js";
 import type { ResolvedAuth } from "../auth/types.js";
 import type { KaguraClientOptions } from "../client.js";
 import { configFileLabel, type KaguraConfig } from "../config.js";
+import { showUrl, type ShownUrl } from "./shownUrl.js";
 
 /**
  * Where a credential the CLI handles itself came from — {@link urlFor}'s
@@ -105,18 +106,27 @@ export function sameUrl(a: string, b: string): boolean {
   return norm(a) === norm(b);
 }
 
-/** How to point each kind of credential at the server a file's `mcp_url` names. */
-function remedy(origin: CredentialOrigin, url: string, label: string): string {
+/**
+ * How to point each kind of credential at the server a file's `mcp_url`
+ * names. The URL is quoted for copying only when it is shown whole
+ * ({@link showUrl}); otherwise the remedy names "that server's URL".
+ */
+function remedy(origin: CredentialOrigin, url: ShownUrl, label: string): string {
   switch (origin) {
     case "env":
-      return `set KAGURA_MCP_URL=${url} to send KAGURA_API_KEY there, or put that server's api_key in ${label}`;
+      return url.pasteable
+        ? `set KAGURA_MCP_URL=${url.text} to send KAGURA_API_KEY there, or put that server's api_key in ${label}`
+        : `set KAGURA_MCP_URL to that server's URL to send KAGURA_API_KEY there, or put that server's api_key in ${label}`;
     case "oauth":
-      return (
-        `log a profile in there (kagura-memory auth login --server ${url} --profile <name>) and select it, ` +
-        `or put that server's api_key in ${label}`
-      );
+      return url.pasteable
+        ? `log a profile in there (kagura-memory auth login --server ${url.text} --profile <name>) and select it, ` +
+            `or put that server's api_key in ${label}`
+        : "log a profile in there (kagura-memory auth login --server with that server's URL) and select it, " +
+            `or put that server's api_key in ${label}`;
     case "flag":
-      return `pass --mcp-url ${url} to send --api-key there`;
+      return url.pasteable
+        ? `pass --mcp-url ${url.text} to send --api-key there`
+        : "pass --mcp-url with that server's URL to send --api-key there";
     case "config":
       return `put that server's api_key in ${label}`;
   }
@@ -145,7 +155,8 @@ export function originOf(auth: ResolvedAuth): CredentialOrigin {
  * credential from another source, or `null` when there is nothing to say:
  * no file URL, the credential is that file's own, or the URL used is the
  * same one. Names the URLs and where the credential came from, never the
- * credential.
+ * credential. The file's URL is rendered by {@link showUrl}; the
+ * comparison uses it as read.
  */
 export function unusedConfigUrlNotice(
   label: string,
@@ -155,10 +166,11 @@ export function unusedConfigUrlNotice(
 ): string | null {
   if (fileUrl === null || origin === "config" || sameUrl(fileUrl, usedUrl))
     return null;
+  const shown = showUrl(fileUrl);
   return (
-    `Note: the mcp_url in ${label} (${fileUrl}) was not used: it goes only with an api_key in that same ` +
+    `Note: the mcp_url in ${label} (${shown.text}) was not used: it goes only with an api_key in that same ` +
     `file, and ${NAMED[origin]} was sent to ${usedUrl.trim().replace(/\/+$/, "")}. ` +
-    `To use that server, ${remedy(origin, fileUrl, label)}.`
+    `To use that server, ${remedy(origin, shown, label)}.`
   );
 }
 
@@ -185,7 +197,8 @@ export function unusedEnvUrlNotice(
  * does not take a `.kagura.json` `mcp_url`: the entry reads its key from
  * the variable `keyEnv` (or, with `keyEnv` null, signs in itself), so its
  * URL is `--mcp-url`, else `KAGURA_MCP_URL`, else the default. `null`
- * when the file has no `mcp_url` or it equals the entry's URL.
+ * when the file has no `mcp_url` or it equals the entry's URL. The file's
+ * URL is rendered by {@link showUrl}.
  */
 export function harnessUnusedUrlNotice(
   label: string,
@@ -195,10 +208,13 @@ export function harnessUnusedUrlNotice(
 ): string | null {
   if (fileUrl === null || sameUrl(fileUrl, entryUrl)) return null;
   const reads = keyEnv === null ? "signs in itself" : `sends $${keyEnv}`;
+  const shown = showUrl(fileUrl);
   return (
-    `Note: the mcp_url in ${label} (${fileUrl}) is not the entry's URL: the entry ${reads}, so its URL ` +
+    `Note: the mcp_url in ${label} (${shown.text}) is not the entry's URL: the entry ${reads}, so its URL ` +
     `is --mcp-url, else KAGURA_MCP_URL, else the default, here ${entryUrl.trim().replace(/\/+$/, "")}. ` +
-    `To use that server, pass --mcp-url ${fileUrl} or set KAGURA_MCP_URL to it.`
+    (shown.pasteable
+      ? `To use that server, pass --mcp-url ${shown.text} or set KAGURA_MCP_URL to it.`
+      : "To use that server, pass its URL with --mcp-url or set KAGURA_MCP_URL to it.")
   );
 }
 

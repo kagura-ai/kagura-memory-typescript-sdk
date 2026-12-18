@@ -321,7 +321,12 @@ describe("kagura-memory doctor", () => {
     const url = "ftp://memory.example.com/mcp";
     const h = harness({ api_key: "k", mcp_url: url });
     expect(await runCli(["doctor"], h.deps)).toBe(1);
-    expect(h.out).toContain(`FAIL mcp_url is not HTTPS: ${url} — credentials would be sent in the clear`);
+    // A file value that is not an http(s) URL is named by a placeholder,
+    // not quoted (src/cli/shownUrl.ts).
+    expect(h.out).toContain(
+      "FAIL mcp_url is not HTTPS: (a value that is not a plain http(s) URL) — credentials would be sent in the clear",
+    );
+    expect(h.out.join("\n")).not.toContain(url);
     expect(h.out.filter((line) => line.startsWith("WARN MCP URL must use HTTPS"))).toEqual([]);
   });
 

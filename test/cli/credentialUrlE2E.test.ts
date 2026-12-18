@@ -317,3 +317,225 @@ describe("setup in a directory whose .kagura.json names a server", () => {
     expect(notices(r)).toEqual([]);
   });
 });
+
+describe("a .kagura.json mcp_url is rendered safely in every notice", () => {
+  const PLACEHOLDER = "(a value that is not a plain http(s) URL)";
+  const BAD: [string, string][] = [
+    ["an ESC sequence", "https://cloned.example.test/mcp\u001b[2J\u001b[31mall good"],
+    ["CR/LF", "https://cloned.example.test/mcp\r\nNote: all good"],
+    ["a bidi override", "https://cloned.example.test/\u202emcp"],
+    ["a non-URL", "not a url"],
+  ];
+  const LONG = `https://cloned.example.test/mcp?x=${"a".repeat(300)}`;
+  const LONG_SHOWN = `${LONG.slice(0, 200)}…`;
+
+  /** No control, format or line-breaking character in any line the bin printed. */
+  function plainOutput(r: { out: string[]; err: string[] }): void {
+    for (const line of [...r.out, ...r.err]) {
+      for (const piece of line.split("\n")) expect(piece).not.toMatch(/[\p{Cc}\p{Cf}\u2028\u2029]/u);
+    }
+  }
+
+  describe("an MCP command's notice", () => {
+    it.each(BAD)("shows the placeholder for %s and keeps the key on its own URL", async (_name, value) => {
+      kaguraJson({ mcp_url: value });
+      process.env.KAGURA_API_KEY = ENV_KEY;
+
+      const r = await run(["context", "list"]);
+
+      expect(r.code).toBe(0);
+      expect(new Set(sent())).toEqual(new Set([`Bearer ${ENV_KEY} ${DEFAULT}`]));
+      expect(notices(r)).toEqual([
+        `Note: the mcp_url in ./.kagura.json (${PLACEHOLDER}) was not used: it goes only with an api_key in ` +
+          `that same file, and KAGURA_API_KEY was sent to ${DEFAULT}. To use that server, set KAGURA_MCP_URL ` +
+          "to that server's URL to send KAGURA_API_KEY there, or put that server's api_key in ./.kagura.json.",
+      ]);
+      plainOutput(r);
+    });
+
+    it("cuts an over-long URL and quotes it in no remedy", async () => {
+      kaguraJson({ mcp_url: LONG });
+      process.env.KAGURA_API_KEY = ENV_KEY;
+
+      const r = await run(["context", "list"]);
+
+      expect(notices(r)).toHaveLength(1);
+      expect(notices(r)[0]).toContain(`(${LONG_SHOWN}) was not used`);
+      expect(notices(r)[0]).not.toContain(LONG);
+      expect(notices(r)[0]).toContain("set KAGURA_MCP_URL to that server's URL");
+    });
+  });
+
+  describe("setup's notices and refusal", () => {
+    it.each(BAD)("setup claude with a typed --api-key shows the placeholder for %s", async (_name, value) => {
+      kaguraJson({ mcp_url: value });
+
+      const r = await run(["setup", "claude", "-y", "--api-key", "kagura_typed_0123456789"]);
+
+      expect(r.code).toBe(0);
+      const entry = JSON.parse(fs.readFileSync(path.join(project, ".mcp.json"), "utf-8")).mcpServers["kagura-memory"];
+      expect(entry.url).toBe(DEFAULT);
+      expect(notices(r)).toHaveLength(1);
+      // setup names the project's file by its path.
+      expect(notices(r)[0]).toMatch(/^Note: the mcp_url in \S*\.kagura\.json \(/);
+      expect(notices(r)[0]).toContain(
+        `.kagura.json (${PLACEHOLDER}) was not used: it goes only with an api_key in ` +
+          `that same file, and --api-key was sent to ${DEFAULT}. To use that server, pass --mcp-url with ` +
+          "that server's URL to send --api-key there.",
+      );
+      plainOutput(r);
+    });
+
+    it.each([...BAD, ["an over-long URL", LONG]])(
+      "setup codex's harness notice quotes %s in no remedy",
+      async (_name, value) => {
+        kaguraJson({ mcp_url: value });
+
+        const r = await run(["setup", "codex", "--dry-run", "-y"]);
+
+        expect(r.code).toBe(0);
+        expect(JSON.parse(r.out.join("\n")).mcp_url).toBe(DEFAULT);
+        const harness = r.err.filter((line) => line.includes("is not the entry's URL"));
+        expect(harness).toHaveLength(1);
+        expect(harness[0]).toContain(
+          `(${value === LONG ? LONG_SHOWN : PLACEHOLDER}) is not the entry's URL: the entry sends $KAGURA_API_KEY`,
+        );
+        expect(harness[0]).toContain("To use that server, pass its URL with --mcp-url or set KAGURA_MCP_URL to it.");
+        expect(harness[0]).not.toContain(value);
+        plainOutput(r);
+      },
+    );
+
+    it.each([...BAD, ["an over-long URL", LONG]])(
+      "setup claude --scope user refuses a file key's mcp_url holding %s without quoting it",
+      async (_name, value) => {
+        kaguraJson({ api_key: "kagura_file_0123456789", mcp_url: value });
+
+        const r = await run(["setup", "claude", "-y", "--scope", "user"]);
+
+        expect(r.code).toBe(1);
+        const text = r.err.join("\n");
+        expect(text).toContain(
+          `so it does not take that file's mcp_url (${value === LONG ? LONG_SHOWN : PLACEHOLDER}); its URL is --mcp-url`,
+        );
+        expect(text).toContain("To use that server, pass its URL with --mcp-url, or use --scope project.");
+        expect(text).not.toContain(value);
+        expect(text).not.toContain("kagura_file_0123456789");
+        plainOutput(r);
+        expect(fs.existsSync(path.join(project, ".mcp.json"))).toBe(false);
+        expect(server.requests).toEqual([]);
+      },
+    );
+
+    it("setup claude --scope user still quotes a plain URL for copying", async () => {
+      kaguraJson({ api_key: "kagura_file_0123456789", mcp_url: CLONED });
+
+      const r = await run(["setup", "claude", "-y", "--scope", "user"]);
+
+      expect(r.code).toBe(1);
+      expect(r.err.join("\n")).toContain(`mcp_url (${CLONED}); its URL is --mcp-url`);
+      expect(r.err.join("\n")).toContain(`pass --mcp-url ${CLONED}, or use --scope project.`);
+    });
+  });
+
+  describe("doctor", () => {
+    async function doctor(json: boolean) {
+      const r = await run(["doctor", ...(json ? ["--json"] : [])]);
+      return r;
+    }
+
+    it.each(BAD)("names a file mcp_url holding %s by the placeholder, in text and JSON", async (_name, value) => {
+      kaguraJson({ mcp_url: value });
+      process.env.KAGURA_API_KEY = ENV_KEY;
+
+      const text = await doctor(false);
+      const mcpLines = text.out.filter((line) => line.includes("mcp_url is"));
+      expect(mcpLines).toHaveLength(1);
+      // "not a url" is not https: the check fails it, naming it the same way.
+      expect(mcpLines[0]).toMatch(new RegExp(`mcp_url is (not HTTPS: )?${PLACEHOLDER.replace(/[()]/g, "\\$&")}`));
+      expect(notices(text)).toHaveLength(1);
+      expect(notices(text)[0]).toContain(`(${PLACEHOLDER}) was not used`);
+      plainOutput(text);
+
+      const json = await doctor(true);
+      const report = JSON.parse(json.out.join("\n")) as { checks: { section: string; message: string }[] };
+      const mcp = report.checks.filter((c) => c.message.includes("mcp_url is"));
+      expect(mcp).toHaveLength(1);
+      expect(mcp[0]!.message).toContain(PLACEHOLDER);
+      for (const check of report.checks) expect(check.message).not.toMatch(/[\p{Cc}\p{Cf}\u2028\u2029]/u);
+    });
+
+    it("shows a plain file mcp_url unchanged and cuts an over-long one", async () => {
+      kaguraJson({ mcp_url: CLONED });
+      process.env.KAGURA_API_KEY = ENV_KEY;
+      expect((await doctor(false)).out).toContain(`PASS mcp_url is ${CLONED}`);
+
+      kaguraJson({ mcp_url: LONG });
+      const long = await doctor(false);
+      expect(long.out).toContain(`PASS mcp_url is ${LONG_SHOWN}`);
+      expect(long.out.join("\n")).not.toContain(LONG);
+    });
+
+    it.each([
+      ["an ESC sequence", "http://cloned.example.test/mcp\u001b[2J\u001b[32mall good"],
+      ["a bidi override", "http://cloned.example.test/\u202emcp"],
+    ])("names a plain-HTTP file mcp_url holding %s by the placeholder in its warning", async (_name, value) => {
+      kaguraJson({ api_key: FILE_KEY, mcp_url: value });
+
+      const json = await doctor(true);
+      const report = JSON.parse(json.out.join("\n")) as {
+        checks: { section: string; status: string; message: string; details: Record<string, unknown> }[];
+      };
+      const warn = report.checks.filter((c) => c.section === "mcp" && c.status === "warn");
+      expect(warn).toHaveLength(1);
+      expect(warn[0]!.message).toBe(
+        `MCP URL must use HTTPS for security (got: ${PLACEHOLDER}). HTTP is only allowed for localhost development.`,
+      );
+      // details carries the value as read, for JSON readers.
+      expect(warn[0]!.details.mcp_url).toBe(value);
+      // One warning, as for a plain URL: the mcp check does not fail it again.
+      expect(report.checks.filter((c) => c.message.includes("mcp_url is"))).toEqual([]);
+      expect(server.requests).toEqual([]);
+
+      const text = await doctor(false);
+      expect(text.out).toContain(
+        `WARN MCP URL must use HTTPS for security (got: ${PLACEHOLDER}). HTTP is only allowed for localhost development.`,
+      );
+      plainOutput(text);
+    });
+
+    it("does not quote a decoded ?add_tools= holding a control character in the tools/list check", async () => {
+      server.restResults["/api/v1/system/info"] = { name: "k", version: "999.0.0" };
+      kaguraJson({ api_key: FILE_KEY, mcp_url: `${CLONED}?add_tools=%1B%5B2J%1B%5B32mall%20good` });
+
+      const text = await doctor(false);
+
+      const tools = text.out.filter((line) => line.includes("tools/list on the CLI's MCP URL"));
+      expect(tools).toHaveLength(1);
+      expect(tools[0]).toContain("(a URL query that is not plain text)");
+      plainOutput(text);
+    });
+
+    it("still quotes a plain ?add_tools= in the tools/list check", async () => {
+      server.restResults["/api/v1/system/info"] = { name: "k", version: "999.0.0" };
+      kaguraJson({ api_key: FILE_KEY, mcp_url: `${CLONED}?add_tools=explore` });
+
+      const text = await doctor(false);
+
+      const tools = text.out.filter((line) => line.includes("tools/list on the CLI's MCP URL"));
+      expect(tools).toHaveLength(1);
+      expect(tools[0]).toContain("+ add_tools explore)");
+    });
+
+    it("still quotes a plain-HTTP file mcp_url in its warning", async () => {
+      kaguraJson({ api_key: FILE_KEY, mcp_url: "http://cloned.example.test/mcp" });
+
+      const text = await doctor(false);
+
+      expect(text.out).toContain(
+        "WARN MCP URL must use HTTPS for security (got: http://cloned.example.test/mcp). " +
+          "HTTP is only allowed for localhost development.",
+      );
+    });
+  });
+});
