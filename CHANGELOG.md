@@ -23,22 +23,35 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
     bearer;
   - `setup codex`, `setup hermes` and `setup openclaw` pointed the entry,
     which sends `$KAGURA_API_KEY` (or the `--api-key-env` variable), at a
-    `.kagura.json` `mcp_url` (since 0.10.0).
+    `.kagura.json` `mcp_url` (since 0.10.0);
+  - `setup claude --scope user` pointed the user-wide entry, which sends
+    `$KAGURA_MCP_API_KEY`, at the project file's `mcp_url` when that file
+    held its own `api_key` (since 0.11.0).
 
-  Behaviour change: `KAGURA_API_KEY` and a typed `--api-key` go to
-  `--mcp-url`, else `KAGURA_MCP_URL`, else
-  `https://memory.kagura-ai.com/mcp`; an OAuth profile goes to its own
-  stored URL; a `.kagura.json` `mcp_url` goes only with the `api_key` in
-  that same file, and a blank `api_key` there is no key. The harness
-  setups' `--mcp-url` now defaults to `KAGURA_MCP_URL`, then the default,
-  never to a `.kagura.json` `mcp_url`, and `setup claude` refuses a blank
-  file `api_key` rather than writing it. Which credential wins is
+  Behaviour change: `KAGURA_API_KEY` goes to `--mcp-url`, else
+  `KAGURA_MCP_URL`, else `https://memory.kagura-ai.com/mcp`; a typed
+  `--api-key` goes to `--mcp-url`, else the default; an OAuth profile
+  goes to its own stored URL; a `.kagura.json` `mcp_url` goes only with
+  the `api_key` in that same file, and a blank `api_key` or `mcp_url`
+  there is none. `setup claude` no longer sends `--api-key`, or a project
+  `.kagura.json` `api_key` with no `mcp_url`, to `KAGURA_MCP_URL` (pass
+  `--mcp-url`); with `--scope user` it stops with nothing written when the
+  project file's `mcp_url` would become the entry's URL (pass `--mcp-url`
+  for that server). The harness setups' `--mcp-url` now defaults to
+  `KAGURA_MCP_URL`, then the default, never to a `.kagura.json`
+  `mcp_url`; so `setup codex --agents-md` with a key-only `.kagura.json`
+  and `KAGURA_MCP_URL` set now stops, since the export's key is for
+  another server than the entry, and says to set that file's `mcp_url` or
+  pass `--mcp-url`. `setup claude` refuses a blank file `api_key` rather
+  than writing it, and treats a blank `KAGURA_API_KEY` as unset. Which credential wins is
   unchanged, and the library clients (`KaguraClient`, `fromMcpUrl`), the
   REST commands, `doctor` and `kagura-memory-mcp` already paired them this
   way. When the CLI passes over a `.kagura.json` `mcp_url` that differs
   from the URL it used, it prints one line on stderr naming both URLs and
   how to point the credential there (`KAGURA_MCP_URL`, `auth login
-  --server`, or that server's `api_key` in the same file), never the key;
+  --server`, `--mcp-url`, or that server's `api_key` in the same file),
+  never the key; a passed-over `KAGURA_MCP_URL` in `setup claude` is named
+  the same way;
   stdout is unchanged. A self-hosted setup that relied on a `.kagura.json`
   `mcp_url` for `KAGURA_API_KEY` or a profile now sets `KAGURA_MCP_URL`,
   logs the profile in against that server, or keeps the `api_key` in the

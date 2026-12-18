@@ -110,7 +110,7 @@ pass for the call (`mcpUrl`, `--mcp-url`, `--server`):
 
 | Credential | MCP URL, when none is passed |
 | --- | --- |
-| explicit `apiKey` | the default, `https://memory.kagura-ai.com/mcp` |
+| explicit `apiKey`, or a typed `--api-key` | the default, `https://memory.kagura-ai.com/mcp` |
 | `KAGURA_API_KEY` | `KAGURA_MCP_URL`, else the default |
 | OAuth profile | the URL the profile was logged in to |
 | `.kagura.json` `api_key` | that same file's `mcp_url`, else the default |
@@ -119,8 +119,9 @@ A `.kagura.json` is looked for in the current directory first, so a
 directory you did not write (a cloned repository) can hold one. Its
 `mcp_url` therefore goes only with the `api_key` in that same file, never
 with `KAGURA_API_KEY` or a profile's token; a blank `api_key` there is no
-key and leaves its `mcp_url` unused too. Which credential wins is
-unchanged. When the CLI passes over a file's `mcp_url` that differs from
+key and leaves its `mcp_url` unused too, and a blank `mcp_url` is none.
+`KAGURA_MCP_URL` goes with `KAGURA_API_KEY` only. Which credential wins
+is unchanged. When the CLI passes over a file's `mcp_url` that differs from
 the URL it used, it says so in one line on stderr (never the key): to use
 that server, set `KAGURA_MCP_URL` for `KAGURA_API_KEY`, log a profile in
 there (`kagura-memory auth login --server <url>`), or put that server's
@@ -451,11 +452,15 @@ command line.
 comes from `--api-key`, else the `api_key` in the project's own
 `.kagura.json` (the one in `--project-dir`; a blank one counts as none),
 else `KAGURA_API_KEY`. The URL comes from `--mcp-url`, else from the
-key's own source: that file's `mcp_url` for that file's `api_key` (then
-`KAGURA_MCP_URL`), `KAGURA_MCP_URL` for `--api-key` and `KAGURA_API_KEY`,
-else the default; an empty `--mcp-url` counts as none, as Python's `or`
-reads it. The file's `mcp_url` is never paired with `--api-key` or
-`KAGURA_API_KEY`, and when it is passed over stderr says so. It never takes them from `~/.kagura.json`, nor, with
+key's own source: that file's `mcp_url` for that file's `api_key`,
+`KAGURA_MCP_URL` for `KAGURA_API_KEY`, else the default; an empty
+`--mcp-url` counts as none, as Python's `or` reads it. The file's
+`mcp_url` is never paired with `--api-key` or `KAGURA_API_KEY`, and
+`KAGURA_MCP_URL` never with `--api-key` or the file's `api_key`; when
+either is passed over, stderr says so. With `--scope user` the entry
+sends `$KAGURA_MCP_API_KEY`, not the file's `api_key`, so the file's
+`mcp_url` is not its URL either: setup stops with nothing written unless
+`--mcp-url` (or `KAGURA_MCP_URL`) names that server. It never takes them from `~/.kagura.json`, nor, with
 `--project-dir`, from the current directory's `.kagura.json`: those are
 another project's credentials. `.kagura.json` gets the URL as given; the
 parameters that `--guardrails`, `--tool-profile`, `--add-tools`,
