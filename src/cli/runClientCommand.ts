@@ -10,7 +10,7 @@
 import type { resolveAuth as resolveAuthImpl } from "../auth/resolve.js";
 import type { ResolvedAuth } from "../auth/types.js";
 import type { KaguraClient, KaguraClientOptions } from "../client.js";
-import { isEnvFallbackConfig, loadConfig as loadConfigImpl, type KaguraConfig } from "../config.js";
+import { loadConfig as loadConfigImpl, type KaguraConfig } from "../config.js";
 import { mcpUrlWithQuery, type McpUrlQuery } from "../http.js";
 import type { FilesClient } from "../filesClient.js";
 import type { MemoryClient } from "../memoryClient.js";
@@ -18,6 +18,7 @@ import type { ResourceClient } from "../resourceClient.js";
 import type { SecretClient } from "../secrets/client.js";
 import type { WorkspaceClient } from "../workspaceClient.js";
 import { excMessage } from "../errors.js";
+import { configMcpUrl, mcpClientOptions, noteUnusedConfigUrl } from "./credentialUrl.js";
 import { cliErrorMessage, formatJson } from "./output.js";
 import { CliError, CliUsageError } from "./parse.js";
 
@@ -61,8 +62,9 @@ export interface ClientCommandContext {
    *
    * Python is explicit here and carries a note from its own review: pass
    * no mcp_url, so each resolver branch pairs its credential with its own
-   * URL source. Forwarding the config file's mcp_url would override an
-   * OAuth profile bound to a non-default server.
+   * URL source. Forwarding the config file's mcp_url would send
+   * `KAGURA_API_KEY` or an OAuth profile's token to the server a
+   * `.kagura.json` names (see `credentialUrl.ts`).
    */
   makeFilesClient: (auth?: ResolvedAuth, workspaceIdHint?: string | null) => FilesClient;
   makeResourceClient: (auth?: ResolvedAuth) => ResourceClient;
@@ -127,29 +129,27 @@ export function resolveConfig(
 }
 
 /**
- * The MCP-client options a config produces.
+ * The MCP client a command runs on, built from the loaded config.
  *
- * Only the MCP client takes options: the REST clients go through
- * `fromMcpUrl`, which resolves everything itself. This one needs a file's
- * `mcp_url` explicitly, and forgetting it silently drops a self-hosted
- * server and sends the call to the default cloud one.
- *
- * Without a `.kagura.json`, nothing: the config is then loadConfig's
- * environment fallback, whose `mcp_url` (`KAGURA_MCP_URL` or the default)
- * would override an OAuth profile's own server, sending the profile's
- * token to the default one, as Python's CLI does. The client's resolver
- * pairs each credential with its own URL instead, and gives
- * `KAGURA_API_KEY` the same `KAGURA_MCP_URL` or default as before.
+ * A `.kagura.json` lends its own `api_key` with its own `mcp_url`
+ * ({@link mcpClientOptions}); with no usable key there the client resolves
+ * `KAGURA_API_KEY` or the OAuth profile itself, each with its own URL, and
+ * a file `mcp_url` passed over is named once on stderr. `query`, when
+ * given, goes on the URL the chain resolves ({@link withMcpQuery}).
  */
-export function mcpOptions(config: KaguraConfig): KaguraClientOptions {
-  const options: KaguraClientOptions = {};
-  if (isEnvFallbackConfig(config)) return options;
-  // Python: `api_key=config.get("api_key") or None`. An empty value must be
-  // omitted, not forwarded — `Authorization: Bearer ` always 401s, and
-  // omitting lets the OAuth profile resolve instead.
-  if (config.api_key) options.apiKey = config.api_key;
-  if (config.mcp_url) options.mcpUrl = config.mcp_url;
-  return options;
+export function makeMcpClient(ctx: ClientCommandContext, config: KaguraConfig, query?: McpUrlQuery): KaguraClient {
+  const options = mcpClientOptions(config);
+  if (options.apiKey === undefined && configMcpUrl(config) !== null) {
+    let auth: ResolvedAuth | null = null;
+    try {
+      auth = ctx.resolveAuth({ apiKey: null, mcpUrl: null, profile: null, config });
+    } catch {
+      // No credential, or none readable: building the client below fails
+      // the same way and reports it; there is no URL to say anything about.
+    }
+    if (auth !== null) noteUnusedConfigUrl(ctx, config, auth);
+  }
+  return ctx.makeClient(query ? withMcpQuery(ctx, options, query) : options);
 }
 
 /**
@@ -199,7 +199,7 @@ export interface RunClientCommandOptions {
 }
 
 /**
- * {@link mcpOptions} with `query` set on the MCP URL the credential chain
+ * {@link mcpClientOptions} with `query` set on the MCP URL the credential chain
  * resolves for them — the same source, key and URL the client would pick.
  *
  * @throws CliError with the resolver's message when no credential resolves.
@@ -246,8 +246,7 @@ export async function runClientCommand(
     options.needsContext ?? true,
   );
 
-  const base = mcpOptions(config);
-  const client = ctx.makeClient(options.mcpQuery ? withMcpQuery(ctx, base, options.mcpQuery) : base);
+  const client = makeMcpClient(ctx, config, options.mcpQuery);
   try {
     const result = await operation(client, resolvedContext);
     ctx.write((options.format ?? formatJson)(result));

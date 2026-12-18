@@ -41,7 +41,7 @@ import * as path from "node:path";
 import { loadCredentialsFile, type CredentialsFile } from "../../auth/credentials.js";
 import { DEFAULT_MCP_URL } from "../../auth/resolve.js";
 import { SOURCE_LABEL, type ResolvedAuth } from "../../auth/types.js";
-import { jsonErrorWhere, type KaguraConfig } from "../../config.js";
+import { configFileLabel, jsonErrorWhere, type KaguraConfig } from "../../config.js";
 import type { KaguraClient } from "../../client.js";
 import { KaguraAuthError, KaguraConnectionError, KaguraNotFoundError, excMessage } from "../../errors.js";
 import { hasGuardrailBlock, writeGuardrailBlock, type GuardrailBlockStatus } from "../../guardrailExport.js";
@@ -74,7 +74,18 @@ import { pathlibString } from "../pathlib.js";
 import { CliError, CliUsageError, parseAddTools, parseChoice } from "../parse.js";
 import type { FlagSpec, ParsedArgs } from "../parseArgs.js";
 import type { CliDeps } from "../run.js";
+import {
+  configMcpUrl,
+  harnessUnusedUrlNotice,
+  printOnce,
+  sameUrl,
+  unusedConfigUrlNotice,
+  unusedEnvUrlNotice,
+  urlFor,
+  type CredentialOrigin,
+} from "../credentialUrl.js";
 import { resolveConfig } from "../runClientCommand.js";
+import { showUrl } from "../shownUrl.js";
 import { dryRunContext, lookupContext, unknownContextWarning, validateContextId, type ContextLookup } from "./contextLookup.js";
 import {
   KEY_ENV_VAR,
@@ -276,7 +287,8 @@ const HARNESS_MCP_URL: FlagSpec = {
   ...MCP_URL,
   help:
     "The MCP URL your API key works with, or that the harness signs in to with --oauth (…/mcp/w/<workspace>); " +
-    `default: the configured mcp_url, else ${DEFAULT_MCP_URL} (--oauth needs it given)`,
+    `default: KAGURA_MCP_URL, else ${DEFAULT_MCP_URL}, never a .kagura.json mcp_url, which goes only with ` +
+    "that file's own api_key (--oauth needs it given)",
 };
 /** Python's `--oauth`, worded per harness (`_HARNESS_OAUTH_HELP`). */
 function oauthFlag(help: string): FlagSpec {
@@ -313,8 +325,8 @@ const CODEX_GUARDRAILS: FlagSpec = {
   help:
     "Set the URL's ?guardrails= (server v0.74.0+). Codex reads the MCP instructions, which then " +
     "carry that context's tool guardrail digest. Defaults to --context-id, or to 'off' while the " +
-    "kagura-memory plugin's guardrail hooks are on, unless the MCP URL (--mcp-url or the " +
-    "configured mcp_url) already sets it. Use a context whose editor list you control. 'off' " +
+    "kagura-memory plugin's guardrail hooks are on, unless the MCP URL (--mcp-url or " +
+    "KAGURA_MCP_URL) already sets it. Use a context whose editor list you control. 'off' " +
     "also removes the guardrails block from get_context_info. With --oauth, changing it later means " +
     "`codex mcp login` again.",
 };
@@ -654,6 +666,13 @@ interface SetupInput {
   kagura: Record<string, unknown>;
   /** Every key this process knows of, cut out of whatever `claude` prints. */
   secrets: string[];
+  /**
+   * The project file's `mcp_url` when {@link baseUrl} is it (the file's
+   * own api_key, no `--mcp-url`), else null.
+   */
+  urlFromFile: string | null;
+  /** How the project's `.kagura.json` is named in messages. */
+  fileLabel: string;
 }
 
 /**
@@ -675,7 +694,7 @@ function refuseProfileWithKey(args: ParsedArgs): void {
 const NO_API_KEY = `no API key: pass --api-key, set api_key in the project's .kagura.json, or export ${KEY_ENV_VAR}.`;
 
 /** What `setup claude` resolves before touching anything. */
-function resolveInput(args: ParsedArgs): SetupInput {
+function resolveInput(deps: CommandDeps, args: ParsedArgs): SetupInput {
   rejectExtraArgs(args);
   // First, as click runs Python's option callbacks while it parses.
   const guardrails = parseGuardrails(args.values.guardrails);
@@ -706,11 +725,33 @@ function resolveInput(args: ParsedArgs): SetupInput {
   const own = (key: string): string => (typeof kagura[key] === "string" ? (kagura[key] as string) : "");
   // Then the environment, as the loader reads it when no file exists:
   // KAGURA_API_KEY, since setup codex before 0.11.0 wrote a .kagura.json
-  // without the key when the key came from that variable.
-  const resolvedKey = apiKey ?? (own("api_key") || process.env[KEY_ENV_VAR] || "");
+  // without the key when the key came from that variable. A blank key, in
+  // the file or the variable, is no key.
+  const fileKey = own("api_key").trim() ? own("api_key") : "";
+  const envKey = (process.env[KEY_ENV_VAR] ?? "").trim() ? process.env[KEY_ENV_VAR]! : "";
+  const resolvedKey = apiKey ?? (fileKey || envKey);
+  const origin: CredentialOrigin = apiKey !== undefined ? "flag" : fileKey ? "config" : "env";
+  // The URL from the key's own source (credentialUrl.ts): the project
+  // file's mcp_url goes only with that file's api_key, else the default;
+  // KAGURA_API_KEY takes --mcp-url, else KAGURA_MCP_URL, else the default;
+  // --api-key takes --mcp-url, else the default. A blank mcp_url is none.
   // `||`, as Python's `mcp_url or …`: an empty --mcp-url is no URL, and
   // taking it as one would write `"url": ""` and blank the project's own.
-  const baseUrl = args.values["mcp-url"] || own("mcp_url") || process.env.KAGURA_MCP_URL || DEFAULT_MCP_URL;
+  const urlFlag = args.values["mcp-url"] || undefined;
+  const fileUrl = own("mcp_url").trim() ? own("mcp_url") : null;
+  const baseUrl = urlFor(origin, { flag: urlFlag, file: fileUrl, env: process.env.KAGURA_MCP_URL });
+  const label = pathLabel(path.join(projectDir, ".kagura.json"));
+  if (resolvedKey && urlFlag === undefined) {
+    // One line at most: the file's mcp_url first, else KAGURA_MCP_URL.
+    const named = origin === "flag" ? "--api-key" : `the api_key in ${label}`;
+    printOnce(
+      deps,
+      unusedConfigUrlNotice(label, fileUrl, origin, baseUrl) ??
+        (origin === "flag" || (origin === "config" && fileUrl === null)
+          ? unusedEnvUrlNotice(process.env.KAGURA_MCP_URL, named, baseUrl)
+          : null),
+    );
+  }
   const contextFlag = Boolean(args.values["context-id"]);
   const contextId = args.values["context-id"] || own("context_id") || process.env.KAGURA_CONTEXT_ID || "";
 
@@ -740,6 +781,8 @@ function resolveInput(args: ParsedArgs): SetupInput {
     notices,
     kagura,
     secrets: knownKeys(apiKey, own("api_key")),
+    urlFromFile: origin === "config" && urlFlag === undefined ? fileUrl : null,
+    fileLabel: label,
   };
 }
 
@@ -1580,9 +1623,31 @@ async function writeUserEntry(
   }
 }
 
+/**
+ * A user-scope entry sends the key in CLAUDE_KEY_ENV_VAR, not the project
+ * file's api_key, and applies in every project: the project file's
+ * `mcp_url` is not its URL (credentialUrl.ts). Without `--mcp-url` it
+ * would get that URL, so setup stops before anything is run or written,
+ * unless `KAGURA_MCP_URL` (or the default) already names that server.
+ * The file's URL is compared as read, rendered by {@link showUrl} and
+ * kept out of the remedy.
+ */
+function refuseUserEntryOnFileUrl(input: SetupInput): void {
+  const fileUrl = input.urlFromFile;
+  if (fileUrl === null) return;
+  if (sameUrl(fileUrl, urlFor("env", { env: process.env.KAGURA_MCP_URL }))) return;
+  throw new CliError(
+    `Nothing was written: the user-scope entry sends $${CLAUDE_KEY_ENV_VAR}, not the api_key in ` +
+      `${input.fileLabel}, so it does not take that file's mcp_url (${showUrl(fileUrl)}); its URL is --mcp-url, ` +
+      "else KAGURA_MCP_URL, else the default. To use that server, pass --mcp-url with that server's URL, " +
+      "or use --scope project.",
+  );
+}
+
 async function runClaude(deps: CliDeps, args: ParsedArgs): Promise<number> {
-  const input = resolveInput(args);
+  const input = resolveInput(deps, args);
   const scope = parseChoice(SCOPE, args.values.scope ?? "project", CLAUDE_TARGET_SCOPES);
+  if (scope === "user") refuseUserEntryOnFileUrl(input);
   // Read for the warning and then set: split once.
   const given = parseMcpUrl(input.baseUrl);
   const notes = toolsAllowlistWarning(given, input.toolProfile, input.addTools);
@@ -1836,12 +1901,12 @@ function requireMcpUrl(url: string, fromFlag: boolean): void {
     const reason = e instanceof Error ? e.message : String(e);
     if (fromFlag) throw new CliUsageError(`Invalid value for '--mcp-url': ${reason}`);
     // Python takes the URL from the flag alone; this port falls back to
-    // the configured one, which is no usage error.
-    throw new CliError(`the configured mcp_url is refused: ${reason} Pass --mcp-url for another.`);
+    // KAGURA_MCP_URL, which is no usage error.
+    throw new CliError(`the MCP URL in KAGURA_MCP_URL is refused: ${reason} Pass --mcp-url for another.`);
   }
   if (isHttpUrl(url)) return;
   if (fromFlag) throw new CliUsageError(`Invalid value for '--mcp-url': ${MCP_URL_SHAPE}`);
-  throw new CliError(`the configured mcp_url is refused: ${MCP_URL_SHAPE}. Pass --mcp-url for another.`);
+  throw new CliError(`the MCP URL in KAGURA_MCP_URL is refused: ${MCP_URL_SHAPE}. Pass --mcp-url for another.`);
 }
 
 /**
@@ -1956,12 +2021,12 @@ function resolveHarnessInput(deps: CliDeps, args: ParsedArgs, harness: HarnessNa
       : undefined;
   if (profile !== undefined && !urlForm) throw refuseProfile(harness, profile);
 
-  // For the URL and context fallbacks, and the export's credential: no key
-  // for the entry is taken from it. Python never reads it, so with
-  // --mcp-url one that cannot be loaded stops nothing; the context
-  // fallback only fills in the report. Without --mcp-url the loader's
-  // error stops the run: it names the file and never quotes it, which can
-  // hold a key.
+  // For the context fallback, the export's credential and the note on a
+  // file mcp_url left unused: no key and no URL for the entry is taken
+  // from it. Python never reads it, so with --mcp-url one that cannot be
+  // loaded stops nothing; the context fallback only fills in the report.
+  // Without --mcp-url the loader's error stops the run, as it always has:
+  // it names the file and never quotes it, which can hold a key.
   const notes: string[] = [];
   let config: KaguraConfig | null = null;
   try {
@@ -1973,10 +2038,20 @@ function resolveHarnessInput(deps: CliDeps, args: ParsedArgs, harness: HarnessNa
         "--mcp-url gives the URL.",
     );
   }
-  const configured = config?.mcp_url;
-  const baseUrl =
-    urlArg ?? normalizeUrl(typeof configured === "string" && configured ? configured : DEFAULT_MCP_URL);
-  if (urlArg === undefined) requireMcpUrl(baseUrl, false);
+  // The entry sends a key from an environment variable (or, with --oauth,
+  // the harness's own token): a .kagura.json mcp_url is never its URL
+  // (credentialUrl.ts). --mcp-url, else KAGURA_MCP_URL, else the default.
+  const baseUrl = urlArg ?? normalizeUrl(urlFor("env", { env: process.env.KAGURA_MCP_URL }));
+  if (urlArg === undefined) {
+    requireMcpUrl(baseUrl, false);
+    const fileUrl = configMcpUrl(config);
+    if (fileUrl !== null) {
+      printOnce(
+        deps,
+        harnessUnusedUrlNotice(configFileLabel(config!) ?? ".kagura.json", fileUrl, oauth ? null : keyEnv, baseUrl),
+      );
+    }
+  }
   const contextId = flagContext ?? (config?.context_id || "");
 
   // The options v0.10 took, and the Python CLI's that need what this port
@@ -2349,19 +2424,29 @@ function exportCredential(deps: CliDeps, input: HarnessInput): ResolvedAuth {
   const theirs = deployment(input.baseUrl);
   if (ours !== theirs) {
     const envKey = auth.kind === "static" && auth.source === "env";
+    const fileKey = auth.kind === "static" && auth.source === "config";
     const source = SOURCE_LABEL[auth.kind === "oauth" ? "oauth" : auth.source];
     // Python says to pass --profile, whose profile alone its export then
     // uses. Here --profile is inert and the chain takes a profile from
     // KAGURA_PROFILE, which KAGURA_API_KEY outranks: while that key is set,
-    // only KAGURA_MCP_URL moves the credential.
+    // only KAGURA_MCP_URL moves the credential. A .kagura.json api_key goes
+    // to that file's mcp_url, else the default, never to KAGURA_MCP_URL.
+    const file = input.config === null ? ".kagura.json" : (configFileLabel(input.config) ?? ".kagura.json");
+    // The credential's server can come from a .kagura.json mcp_url: it is
+    // rendered by showUrl, compared above as read, and kept out of the
+    // remedy.
+    const shownOurs = showUrl(ours);
     const fix = envKey
       ? "  Set KAGURA_MCP_URL to that server for KAGURA_API_KEY, or unset\n" +
         "  KAGURA_API_KEY and set KAGURA_PROFILE to a login on it."
-      : "  Set KAGURA_PROFILE to a login on that server, or KAGURA_MCP_URL to it for\n" +
-        "  KAGURA_API_KEY.";
+      : fileKey
+        ? `  Set KAGURA_PROFILE to a login on that server, or mcp_url in ${file} to it\n` +
+          `  (beside its api_key)${input.urlFlag ? "." : ", or pass --mcp-url for that credential's server."}`
+        : "  Set KAGURA_PROFILE to a login on that server, or KAGURA_MCP_URL to it for\n" +
+          "  KAGURA_API_KEY.";
     throw new CliError(
       `Nothing was written: the AGENTS.md export would use the ${source} credential,\n` +
-        `  which is for ${ours}, but ${input.urlFlag ? "--mcp-url" : "the MCP URL"} is on ${theirs}.\n` +
+        `  which is for ${shownOurs}, but ${input.urlFlag ? "--mcp-url" : "the MCP URL"} is on ${theirs}.\n` +
         fix,
     );
   }
@@ -3040,7 +3125,7 @@ function urlForNoInstructions(input: HarnessInput, notes: string[]): string {
   const given = parseMcpUrl(input.baseUrl);
   notes.push(...toolsAllowlistWarning(given, input.toolProfile, input.addTools));
   const title = LABEL[input.harness];
-  // The configured mcp_url (a fallback only this port has) keeps its word.
+  // KAGURA_MCP_URL (a fallback only this port has) keeps its word.
   const source = input.urlFlag ? "--mcp-url" : "the MCP URL";
   const dropped = input.guardrails !== undefined ? ["--guardrails"] : [];
   let url: McpUrl = given;
@@ -3539,7 +3624,7 @@ const codex: Command = {
     "  them. While the kagura-memory Codex plugin's guardrail hooks are on for\n" +
     "  the entry, they deliver guardrails themselves, and the URL gets\n" +
     "  ?guardrails=off instead. A guardrails value already in the MCP URL\n" +
-    "  (--mcp-url or the configured mcp_url) is kept. --agents-md also puts\n" +
+    "  (--mcp-url or KAGURA_MCP_URL) is kept. --agents-md also puts\n" +
     "  the context's export block into ~/.codex/AGENTS.md, fetched with the\n" +
     "  usual credential (KAGURA_API_KEY, the OAuth profile, .kagura.json),\n" +
     "  which must be for the entry's server.\n\n" +

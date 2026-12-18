@@ -146,8 +146,11 @@ export interface FromMcpUrlOptions {
   /** Explicit Kagura API key. Skips the resolution chain. */
   apiKey?: string;
   /**
-   * Explicit MCP URL. When omitted, the resolved credential source's
-   * stored URL is used (default `https://memory.kagura-ai.com/mcp`).
+   * Explicit MCP URL. When omitted, the resolved credential source's own
+   * URL is used: `KAGURA_MCP_URL` for `KAGURA_API_KEY`, the profile's
+   * stored URL, or a `.kagura.json`'s `mcp_url` for that file's own
+   * `api_key` (default `https://memory.kagura-ai.com/mcp`). A
+   * `.kagura.json` `mcp_url` never goes with another source's credential.
    */
   mcpUrl?: string;
   /** Request timeout in milliseconds (default: 30000). */

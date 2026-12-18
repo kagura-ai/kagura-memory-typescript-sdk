@@ -105,6 +105,34 @@ Four ways to authenticate, in resolution order:
 }
 ```
 
+Each credential is sent only to a URL from its own source, or to one you
+pass for the call (`mcpUrl`, `--mcp-url`, `--server`):
+
+| Credential | MCP URL, when none is passed |
+| --- | --- |
+| explicit `apiKey`, or a typed `--api-key` | the default, `https://memory.kagura-ai.com/mcp` |
+| `KAGURA_API_KEY` | `KAGURA_MCP_URL`, else the default |
+| OAuth profile | the URL the profile was logged in to |
+| `.kagura.json` `api_key` | that same file's `mcp_url`, else the default |
+
+A `.kagura.json` is looked for in the current directory first, so a
+directory you did not write (a cloned repository) can hold one. Its
+`mcp_url` therefore goes only with the `api_key` in that same file, never
+with `KAGURA_API_KEY` or a profile's token; a blank `api_key` there is no
+key and leaves its `mcp_url` unused too, and a blank `mcp_url` is none.
+`KAGURA_MCP_URL` goes with `KAGURA_API_KEY` only. Which credential wins
+is unchanged. When the CLI passes over a file's `mcp_url` that differs from
+the URL it used, it says so in one line on stderr (never the key): to use
+that server, set `KAGURA_MCP_URL` for `KAGURA_API_KEY`, log a profile in
+there (`kagura-memory auth login --server <url>`), or put that server's
+`api_key` in the same file. The file's URL is shown once in the
+description and never inside a suggested command or after a flag or
+variable: the remedy says "that server's URL" instead. A URL with a
+character a shell reads as syntax (`` ` `` `$ ; & | < > ' " \ ( ) { } [ ] * !`),
+a user or password, a control, bidirectional-format or whitespace
+character, or another scheme is shown as `(a value that is not a plain
+http(s) URL)`.
+
 Credentials travel over HTTPS only. Every client, `login()`, `auth login
 --server` and the URL every `setup` subcommand puts in a harness entry
 (`setup claude`, `setup codex`, `setup hermes` and `setup openclaw`)
@@ -428,10 +456,17 @@ command line.
 
 `setup claude` also writes `.kagura.json` (0600, gitignored). Its key
 comes from `--api-key`, else the `api_key` in the project's own
-`.kagura.json` (the one in `--project-dir`), else `KAGURA_API_KEY`; the
-URL likewise from `--mcp-url`, else that file's `mcp_url`, else
-`KAGURA_MCP_URL`, an empty `--mcp-url` counting as none, as Python's `or`
-reads it. It never takes them from `~/.kagura.json`, nor, with
+`.kagura.json` (the one in `--project-dir`; a blank one counts as none),
+else `KAGURA_API_KEY`. The URL comes from `--mcp-url`, else from the
+key's own source: that file's `mcp_url` for that file's `api_key`,
+`KAGURA_MCP_URL` for `KAGURA_API_KEY`, else the default; an empty
+`--mcp-url` counts as none, as Python's `or` reads it. The file's
+`mcp_url` is never paired with `--api-key` or `KAGURA_API_KEY`, and
+`KAGURA_MCP_URL` never with `--api-key` or the file's `api_key`; when
+either is passed over, stderr says so. With `--scope user` the entry
+sends `$KAGURA_MCP_API_KEY`, not the file's `api_key`, so the file's
+`mcp_url` is not its URL either: setup stops with nothing written unless
+`--mcp-url` (or `KAGURA_MCP_URL`) names that server. It never takes them from `~/.kagura.json`, nor, with
 `--project-dir`, from the current directory's `.kagura.json`: those are
 another project's credentials. `.kagura.json` gets the URL as given; the
 parameters that `--guardrails`, `--tool-profile`, `--add-tools`,
@@ -491,8 +526,10 @@ when `~/.hermes/active_profile` names one, else `~/.hermes`), or into
 OpenClaw's `$OPENCLAW_CONFIG_PATH` (default `openclaw.json` in the state
 directory). The closing notes name the command that checks it:
 `codex mcp get kagura-memory`, `hermes mcp test kagura-memory` or
-`openclaw mcp doctor kagura-memory --probe`. `--mcp-url` defaults to the
-configured `mcp_url`, then `https://memory.kagura-ai.com/mcp`. It is read
+`openclaw mcp doctor kagura-memory --probe`. `--mcp-url` defaults to
+`KAGURA_MCP_URL`, then `https://memory.kagura-ai.com/mcp`, never to a
+`.kagura.json` `mcp_url`: the entry sends a key from an environment
+variable, not that file's (stderr names a file `mcp_url` passed over). It is read
 as a URL parser reads it, as in Python (python-sdk#279): whitespace and
 control characters around it, and any tab or newline inside it, are
 dropped before the checks, and the entry gets that URL. A plain `http://`
@@ -500,7 +537,7 @@ dropped before the checks, and the entry gets that URL. A plain `http://`
 (exit 2), since the entry sends the key there with every request; so is
 anything but an http(s) URL with a host (`--mcp-url=--help`,
 `memory.kagura-ai.com/mcp`, `https://[::1/mcp`), which would go on the
-harness's command line after `--url`. A configured `mcp_url` gets the same
+harness's command line after `--url`. `KAGURA_MCP_URL` gets the same
 checks, and exits 1 saying to pass `--mcp-url`. `$OPENCLAW_STATE_DIR`,
 `$OPENCLAW_CONFIG_PATH` and `$OPENCLAW_WORKSPACE_DIR` are read as OpenClaw
 reads them: stripped, with a leading `~` expanded.
@@ -588,8 +625,8 @@ user-scope entry this CLI wrote before 0.11.0 still holds the key in
 
 `--guardrails <context-id|off>` (memory-cloud v0.74.0+) sets the URL's
 `guardrails` parameter on `setup claude` and `setup codex`. On `setup
-codex`, when neither the flag nor the MCP URL (`--mcp-url` or the
-configured `mcp_url`) sets one, it defaults to `off` while the Kagura
+codex`, when neither the flag nor the MCP URL (`--mcp-url` or
+`KAGURA_MCP_URL`) sets one, it defaults to `off` while the Kagura
 plugin's Codex hooks are on for the entry (their `config.json` names its
 table in `mcp_server`, `kagura-memory` by default), and otherwise to
 `-c`. With a context there, the notes give the `kagura-memory guardrails
@@ -821,21 +858,22 @@ with `--url-form` too.
   the `[bold]`, and a `[/…]` in an error message makes it fail). `-vv` and
   `-vvv` show one line per detail or debug event, where Rich draws a panel;
   neither command emits one. `--progress json` is the same NDJSON.
-- With no `.kagura.json`, the MCP-backed commands (`recall`, `guardrails
-  load`, `measure`, …) and `doctor` reach an OAuth profile's own server.
-  The Python CLI takes the default URL its config loader fills in for the
-  server, and sends the profile's token there. A `KAGURA_API_KEY` goes to
-  `KAGURA_MCP_URL`, else the default, in both.
+- The MCP-backed commands (`recall`, `guardrails load`, `measure`, …),
+  the REST ones and `doctor` send an OAuth profile's token to that
+  profile's own server and `KAGURA_API_KEY` to `KAGURA_MCP_URL`, else the
+  default, with or without a `.kagura.json`; a file's `mcp_url` goes only
+  with that file's own `api_key`.
 
 **`setup codex`, `setup hermes` and `setup openclaw`** also differ from
 the Python CLI in these ways, each on purpose:
 
 - Every entry here is the URL form, so `--url-form` is accepted and
   changes nothing by itself (`--oauth` needs it, as in Python), and
-  `--mcp-url` falls back to the configured URL where Python requires it
-  (not with `--oauth`). Only that fallback needs the configuration: without
-  `--mcp-url`, a `.kagura.json` that cannot be loaded stops setup (exit 1);
-  with it, setup goes on with a note, as Python never reads that file.
+  `--mcp-url` falls back to `KAGURA_MCP_URL`, then the default, where
+  Python requires it (not with `--oauth`); never to a `.kagura.json`
+  `mcp_url`. Without `--mcp-url`, a `.kagura.json` that cannot be loaded
+  stops setup (exit 1); with it, setup goes on with a note, as Python
+  never reads that file.
 - `-c` must be a context UUID with `--url-form --profile` too (exit 2),
   where Python looks a name up through the profile.
 - `setup hermes` never runs `hermes mcp add` for the API-key form, which
@@ -849,8 +887,8 @@ the Python CLI in these ways, each on purpose:
 - An existing entry is found by scanning the file, and not described by
   kind. A readable but malformed `config.toml` does not stop
   `setup codex`.
-- On Codex, a `?guardrails=` already in the MCP URL (`--mcp-url` or the
-  configured `mcp_url`) beats the hooks and `-c` defaults.
+- On Codex, a `?guardrails=` already in the MCP URL (`--mcp-url` or
+  `KAGURA_MCP_URL`) beats the hooks and `-c` defaults.
 - Nothing prompts here (setup only hands the terminal to an `--oauth`
   `codex mcp add` or `hermes mcp add`), so `--agents-md` always needs a
   context, and the export is never offered: a dry run of Hermes or
@@ -1086,7 +1124,8 @@ remaining difference: a plain-HTTP `.kagura.json` `mcp_url` that the
 credential does not use, because `KAGURA_API_KEY` or an OAuth profile
 brings its own URL, still fails the `mcp` section here (`mcp_url is not
 HTTPS: …`, exit 1), since `setup claude` would refuse that URL; the
-Python CLI's `doctor` never reads the file's `mcp_url`.
+Python CLI's `doctor` never reads the file's `mcp_url`. Such an unused
+`mcp_url` is also named on stderr, as every command names it.
 
 The last section, `tools` (Python 0.43.0's, python-sdk#300), is the
 `tools/list` view of the CLI's MCP URL, asked on the server check's own

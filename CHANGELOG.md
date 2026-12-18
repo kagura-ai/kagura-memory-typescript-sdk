@@ -6,6 +6,74 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- Each credential is now sent only to a URL from its own source, or to one
+  passed for the call (`mcpUrl`, `--mcp-url`, `--server`). A `.kagura.json`
+  is read from the current directory first, so a directory the user did not
+  write (a cloned repository) could supply one, and its `mcp_url` was paired
+  with a credential from elsewhere:
+  - the MCP-backed commands (`recall`, `context list`, `bootstrap`,
+    `guardrails load`, `measure`, `sleep rollback`, …) sent `KAGURA_API_KEY`
+    or an OAuth profile's token to a `.kagura.json` `mcp_url` (cwd or
+    home) that held no `api_key`, or only a blank one (since 0.8.0);
+  - `setup claude` wrote `--api-key` (since 0.8.0) or `KAGURA_API_KEY`
+    (since 0.10.0) into the entry and `.kagura.json` with the project
+    file's `mcp_url`, and wrote a blank file `api_key` as the entry's
+    bearer;
+  - `setup codex`, `setup hermes` and `setup openclaw` pointed the entry,
+    which sends `$KAGURA_API_KEY` (or the `--api-key-env` variable), at a
+    `.kagura.json` `mcp_url` (since 0.10.0);
+  - `setup claude --scope user` pointed the user-wide entry, which sends
+    `$KAGURA_MCP_API_KEY`, at the project file's `mcp_url` when that file
+    held its own `api_key` (since 0.11.0).
+
+  Behaviour change: `KAGURA_API_KEY` goes to `--mcp-url`, else
+  `KAGURA_MCP_URL`, else `https://memory.kagura-ai.com/mcp`; a typed
+  `--api-key` goes to `--mcp-url`, else the default; an OAuth profile
+  goes to its own stored URL; a `.kagura.json` `mcp_url` goes only with
+  the `api_key` in that same file, and a blank `api_key` or `mcp_url`
+  there is none. `setup claude` no longer sends `--api-key`, or a project
+  `.kagura.json` `api_key` with no `mcp_url`, to `KAGURA_MCP_URL` (pass
+  `--mcp-url`); with `--scope user` it stops with nothing written when the
+  project file's `mcp_url` would become the entry's URL (pass `--mcp-url`
+  for that server). The harness setups' `--mcp-url` now defaults to
+  `KAGURA_MCP_URL`, then the default, never to a `.kagura.json`
+  `mcp_url`; so `setup codex --agents-md` whose export would use a
+  `.kagura.json` `api_key` for another server than the entry's (that
+  file's `mcp_url`, or a key-only file with `KAGURA_MCP_URL` set) now
+  stops with nothing written, and says to set that file's `mcp_url` or
+  pass `--mcp-url`. `setup claude` refuses a blank file `api_key` rather
+  than writing it, and treats a blank `KAGURA_API_KEY` as unset. Which credential wins is
+  unchanged, and the library clients (`KaguraClient`, `fromMcpUrl`), the
+  REST commands, `doctor` and `kagura-memory-mcp` already paired them this
+  way. When the CLI passes over a `.kagura.json` `mcp_url` that differs
+  from the URL it used, it prints one line on stderr naming both URLs and
+  how to point the credential there (`KAGURA_MCP_URL`, `auth login
+  --server`, `--mcp-url`, or that server's `api_key` in the same file),
+  never the key; a passed-over `KAGURA_MCP_URL` in `setup claude` is named
+  the same way;
+  stdout is unchanged. A self-hosted setup that relied on a `.kagura.json`
+  `mcp_url` for `KAGURA_API_KEY` or a profile now sets `KAGURA_MCP_URL`,
+  logs the profile in against that server, or keeps the `api_key` in the
+  same file.
+- The CLI keeps a `.kagura.json` `mcp_url` (and a server named from it)
+  out of the commands it suggests, and renders it safely in its stderr
+  notices, `setup` refusals and `doctor` checks. The value is shown once,
+  in the description, and never inside a suggested command or after a flag
+  or variable assignment: the remedy names the flag or variable and "that
+  server's URL" (`set KAGURA_MCP_URL to that server's URL`, `kagura-memory
+  auth login --server with that server's URL`, `pass --mcp-url with that
+  server's URL`). It is shown only when it is a plain http(s) URL with a
+  host, no user or password, no control, bidirectional-format or
+  whitespace character and none of `` ` `` `$ ; & | < > ' " \ ( ) { } [ ] * !`,
+  cut at 200 characters with an ellipsis; anything else is shown as `(a
+  value that is not a plain http(s) URL)`. A decoded `?add_tools=` /
+  `?profile=` / `?tools=` that is not plain text is not quoted in
+  `doctor`'s tools/list check either, nor, for a file's URL, one holding
+  those characters. `doctor --json` reports a file's `details.mcp_url` the
+  same way (a long one whole). Which URL is compared or used is unchanged.
+
 ## [0.28.0] - 2026-12-17
 
 Follows memory-cloud 0.203.0 – 0.210.0 (restoring a forgotten memory, the

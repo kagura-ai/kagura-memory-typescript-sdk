@@ -30,7 +30,9 @@ import type { ServerInfo } from "../../models.js";
 import { pyRepr } from "../../python.js";
 import { meetsMinimum, requireVersion } from "../../versionCheck.js";
 import { rejectExtraArgs, type Command, type CommandDeps } from "../command.js";
+import { noteUnusedConfigUrl } from "../credentialUrl.js";
 import { formatJson } from "../output.js";
+import { hasShellSyntax, isPlainText, reportedUrl, showUrl } from "../shownUrl.js";
 import type { FlagSpec } from "../parseArgs.js";
 import type { CliDeps } from "../run.js";
 import { shellQuote } from "./harnessConfig.js";
@@ -52,6 +54,23 @@ interface DoctorCheck {
   message: string;
   details?: Record<string, unknown>;
 }
+
+/** Whether the resolved URL is a `.kagura.json` mcp_url: that file's own api_key resolved. */
+function urlFromFile(resolved: ResolvedAuth): boolean {
+  return resolved.kind === "static" && resolved.source === "config";
+}
+
+/** Whether a decoded query value of `url` holds shell syntax; true for a URL that does not parse. */
+function queryHasShellSyntax(url: string): boolean {
+  try {
+    return [...new URL(url.trim()).searchParams].some(([k, v]) => hasShellSyntax(k) || hasShellSyntax(v));
+  } catch {
+    return true;
+  }
+}
+
+/** The URL as read behind {@link checkResolvedServer}'s insecure-URL warning, for checkMcp. */
+const WARNED_URL = new WeakMap<DoctorCheck, string>();
 
 /** The SDK's minimum as a triple, for `meetsMinimum`. */
 const MIN_SERVER_VERSION_TRIPLE = requireVersion(MIN_SERVER_VERSION, "MIN_SERVER_VERSION");
@@ -239,8 +258,11 @@ function checkMcp(deps: CliDeps, warned: string | null): DoctorCheck[] {
     } catch {
       refused = true;
     }
+    // The file's URL is judged and compared as read, and rendered in the
+    // message by showUrl: the file may be one the user did not write.
+    const shown = showUrl(url);
     if (!refused && /^https?:/i.test(normalizeUrl(url))) {
-      checks.push({ section: "mcp", status: "pass", message: `mcp_url is ${url}` });
+      checks.push({ section: "mcp", status: "pass", message: `mcp_url is ${shown}` });
     } else if (url === warned) {
       // The credential resolved from this file, so its URL is the one
       // checkServer warned about: Python's single WARN, exit 0. A file
@@ -251,7 +273,7 @@ function checkMcp(deps: CliDeps, warned: string | null): DoctorCheck[] {
       checks.push({
         section: "mcp",
         status: "fail",
-        message: `mcp_url is not HTTPS: ${url} — credentials would be sent in the clear`,
+        message: `mcp_url is not HTTPS: ${shown} — credentials would be sent in the clear`,
       });
     }
   } else {
@@ -554,7 +576,17 @@ async function checkToolListing(
     shown = view.profile === NO_PROFILE ? "no ?profile=" : `profile ${view.profile}`;
     if (view.add_tools !== undefined) shown += ` + add_tools ${view.add_tools.join(", ")}`;
   }
-  const details: Record<string, unknown> = { mcp_url: resolved.mcpUrl, ...view };
+  // The query is decoded, and the URL can be a .kagura.json mcp_url: a
+  // view holding a character showUrl would not show is not quoted. For a
+  // file's URL, `details` names the URL as reportedUrl does, and a view
+  // with a query value holding shell syntax is neither quoted nor reported.
+  const fromFile = urlFromFile(resolved);
+  const viewRefused = fromFile && queryHasShellSyntax(resolved.mcpUrl);
+  if (viewRefused || !isPlainText(shown.replace(/ /g, ""))) shown = "a URL query that is not plain text";
+  const details: Record<string, unknown> = {
+    mcp_url: fromFile ? reportedUrl(resolved.mcpUrl) : resolved.mcpUrl,
+    ...(viewRefused ? {} : view),
+  };
   let tools: unknown[];
   try {
     tools = await client.getToolDefinitions();
@@ -650,6 +682,9 @@ async function checkServer(deps: CommandDeps, profile: string | undefined): Prom
     if (e instanceof KaguraAuthError) return authUnresolved(e);
     return [{ section: "server", status: "fail", message: excMessage(e) }];
   }
+  // A file mcp_url that goes with no credential here is named on stderr,
+  // as every command names it; the report itself stays on stdout.
+  noteUnusedConfigUrl(deps, config, resolved);
   // The auth-section line goes with the auth checks, wherever the server
   // check below stops.
   return [...checkApiKeyShape(resolved), ...(await checkResolvedServer(deps, profile, resolved))];
@@ -666,8 +701,22 @@ async function checkResolvedServer(
   try {
     validateHttpsUrl(resolved.mcpUrl, "MCP URL");
   } catch (e) {
+    // The message quotes the URL, which can be a .kagura.json mcp_url: a
+    // file's URL is rendered by showUrl there, and `details` by
+    // reportedUrl. The URL as read goes to checkMcp's comparison by
+    // WARNED_URL.
+    const fromFile = urlFromFile(resolved);
+    const got = normalizeUrl(resolved.mcpUrl);
+    const message = got === "" || !fromFile ? excMessage(e) : excMessage(e).split(got).join(showUrl(got));
+    const warning: DoctorCheck = {
+      section: "mcp",
+      status: "warn",
+      message,
+      details: { mcp_url: fromFile ? reportedUrl(resolved.mcpUrl) : resolved.mcpUrl },
+    };
+    WARNED_URL.set(warning, resolved.mcpUrl);
     return [
-      { section: "mcp", status: "warn", message: excMessage(e), details: { mcp_url: resolved.mcpUrl } },
+      warning,
       { section: "server", status: "info", message: "Server connectivity check skipped because the MCP URL is insecure" },
     ];
   }
@@ -745,7 +794,8 @@ export const DOCTOR: Command = {
     const server = await checkServer(deps, args.values.profile);
     // The only `mcp` check the server check makes is the insecure-URL
     // warning; checkMcp must not fail that URL a second time.
-    const warned = server.find((c) => c.section === "mcp")?.details?.mcp_url;
+    const insecure = server.find((c) => c.section === "mcp");
+    const warned = insecure === undefined ? undefined : WARNED_URL.get(insecure);
     const checks: DoctorCheck[] = [
       ...checkAuth(deps, args.values.profile),
       ...server.filter((c) => c.section === "auth"),

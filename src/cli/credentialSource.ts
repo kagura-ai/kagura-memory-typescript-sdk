@@ -22,6 +22,7 @@ import { SOURCE_LABEL } from "../auth/types.js";
 import type { KaguraConfig } from "../config.js";
 import { excMessage } from "../errors.js";
 import { pyStrip } from "../pyCompat.js";
+import { noteUnusedConfigUrl } from "./credentialUrl.js";
 import { CliError } from "./parse.js";
 import { resolveConfig, type ClientCommandContext } from "./runClientCommand.js";
 
@@ -44,21 +45,26 @@ function configContext(config: KaguraConfig): string {
  * `_resolve_cli_auth`.
  *
  * No `mcpUrl` is passed, so each branch pairs its credential with its own
- * URL (env: `KAGURA_MCP_URL`; OAuth: the profile's stored URL; config:
- * `.kagura.json`'s `mcp_url`). Forwarding the config's `mcp_url` would
- * send an OAuth profile bound to another server to the wrong host.
+ * URL (env: `KAGURA_MCP_URL`, else the default; OAuth: the profile's
+ * stored URL; config: `.kagura.json`'s `mcp_url`). Forwarding the
+ * config's `mcp_url` would send `KAGURA_API_KEY` or an OAuth profile's
+ * token to the server a `.kagura.json` names. A file `mcp_url` passed over
+ * is named once on stderr (`credentialUrl.ts`).
  *
  * @throws CliError with the resolver's message (exit 1).
  */
 export function resolveCliAuth(
-  ctx: Pick<ClientCommandContext, "resolveAuth">,
+  ctx: Pick<ClientCommandContext, "resolveAuth" | "writeError">,
   config: KaguraConfig,
 ): ResolvedAuth {
+  let auth: ResolvedAuth;
   try {
-    return ctx.resolveAuth({ apiKey: null, mcpUrl: null, profile: null, config });
+    auth = ctx.resolveAuth({ apiKey: null, mcpUrl: null, profile: null, config });
   } catch (e) {
     throw new CliError(excMessage(e));
   }
+  noteUnusedConfigUrl(ctx, config, auth);
+  return auth;
 }
 
 /**

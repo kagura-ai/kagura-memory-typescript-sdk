@@ -19,7 +19,7 @@
  * `resolve`) must also be avoided so the dependency stays one-way.
  */
 
-import { loadConfig } from "../config.js";
+import { isEnvFallbackConfig, loadConfig } from "../config.js";
 import type { KaguraConfig } from "../config.js";
 import { KaguraAuthError } from "../errors.js";
 import {
@@ -118,17 +118,47 @@ function checkProfileAmbiguity(
 }
 
 /**
- * Pick a credential source per the documented precedence chain:
+ * The credential a `.kagura.json` holds: its `api_key` (not blank) and that
+ * same file's `mcp_url`, or `null` when the file has no usable key.
  *
- * 1. Explicit `apiKey` argument (non-whitespace) — wins absolutely.
- * 2. `KAGURA_API_KEY` env var, with mcpUrl fallback
- *    `mcpUrl arg > KAGURA_MCP_URL > DEFAULT_MCP_URL`.
+ * A file's `mcp_url` belongs to its own `api_key` and to nothing else: a
+ * directory the user did not write (a cloned repository) can hold a
+ * `.kagura.json`, so its URL must never decide where another source's key
+ * or token is sent. A blank key is no key, and then the file's URL is no
+ * one's. Returns `null` for the config `loadConfig` builds from the
+ * environment when no file exists (`isEnvFallbackConfig`): its key is
+ * `KAGURA_API_KEY`, not a file's.
+ *
+ * @internal Shared with the CLI; not part of the package's API.
+ */
+export function configCredential(config: KaguraConfig): { apiKey: string; mcpUrl: string | null } | null {
+  if (isEnvFallbackConfig(config)) return null;
+  const apiKey = config.api_key;
+  if (typeof apiKey !== "string" || !apiKey.trim()) return null;
+  const mcpUrl = config.mcp_url;
+  // A blank or whitespace-only mcp_url is none, as configMcpUrl reads it.
+  return { apiKey, mcpUrl: typeof mcpUrl === "string" && mcpUrl.trim() ? mcpUrl : null };
+}
+
+/**
+ * Pick a credential source per the documented precedence chain, and pair
+ * it with a URL from that same source (or one the caller passed):
+ *
+ * 1. Explicit `apiKey` argument (non-whitespace) — wins absolutely. URL:
+ *    `mcpUrl arg > DEFAULT_MCP_URL`.
+ * 2. `KAGURA_API_KEY` env var. URL:
+ *    `mcpUrl arg > KAGURA_MCP_URL > DEFAULT_MCP_URL`; never a
+ *    `.kagura.json`'s `mcp_url`.
  * 3. OAuth profile from credentials.json:
  *    `profile arg > KAGURA_PROFILE > default_profile`. An explicitly named
  *    profile that is missing raises rather than falling through (silently
  *    authenticating with the wrong account is the bug class prevented).
+ *    URL: `mcpUrl arg >` the profile's stored URL; never `KAGURA_MCP_URL`
+ *    or a `.kagura.json`'s `mcp_url`.
  * 4. Legacy `.kagura.json` (pre-loaded via `options.config` or read from
- *    disk), with the same whitespace-stripped api_key check.
+ *    disk), with the same whitespace-stripped api_key check. URL:
+ *    `mcpUrl arg >` that file's `mcp_url` `> DEFAULT_MCP_URL`
+ *    ({@link configCredential}).
  *
  * Empty / whitespace-only api_keys are treated the same as absent at every
  * step — sending `Authorization: Bearer ` would always 401 and is never
@@ -196,12 +226,12 @@ export function resolveAuth(options: ResolveAuthOptions = {}): ResolvedAuth {
   // 4. Legacy .kagura.json (which itself env-falls-back internally).
   const cfg =
     options.config ?? loadConfig({ ...(options.home ? { home: options.home } : {}), env });
-  const cfgKey = cfg.api_key;
-  if (typeof cfgKey === "string" && cfgKey.trim()) {
+  const fromFile = configCredential(cfg);
+  if (fromFile !== null) {
     return {
       kind: "static",
-      apiKey: cfgKey,
-      mcpUrl: mcpUrl || cfg.mcp_url || DEFAULT_MCP_URL,
+      apiKey: fromFile.apiKey,
+      mcpUrl: mcpUrl || fromFile.mcpUrl || DEFAULT_MCP_URL,
       source: "config",
     };
   }
