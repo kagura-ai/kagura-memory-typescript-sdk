@@ -64,9 +64,8 @@ import {
   type ParsedMcpUrl,
 } from "../../http.js";
 import type { GuardrailDigest } from "../../models.js";
-import { normalizeUuid, pyStrip } from "../../pyCompat.js";
+import { normalizeUuid, pyStrip, uuidOrNone } from "../../pyCompat.js";
 import { pyRepr, pyStr, pyTruthy } from "../../python.js";
-import { isUuid, parseUuid } from "../../uuid.js";
 import { examples, rejectExtraArgs, type Command, type CommandDeps, type CommandGroup } from "../command.js";
 import type { ExecOptions } from "../exec.js";
 import { formatJson } from "../output.js";
@@ -2841,6 +2840,16 @@ function digestPreview(context: string, url: McpUrl): string {
  * Python's closing notes on a Codex entry whose URL names a guardrails
  * context, with its preview command in this bin's name.
  */
+/**
+ * The context a written URL's `?guardrails=` names, canonical, or `null`
+ * for `off`, none, or a value that is no UUID as Python's `uuid.UUID`
+ * reads it (untrimmed, so a padded one is none).
+ */
+function guardrailsLane(url: ParsedMcpUrl): string | null {
+  const lane = queryParam(url, "guardrails");
+  return lane === undefined ? null : uuidOrNone(lane);
+}
+
 function codexDigestNotes(context: string, url: ParsedMcpUrl, keyEnv: string): string[] {
   // On the entry's own credential: its key variable, on its server.
   const env = keyEnv === KEY_ENV_VAR ? [] : [`KAGURA_API_KEY="\${${keyEnv}}"`];
@@ -3051,9 +3060,9 @@ async function runCodex(deps: CliDeps, args: ParsedArgs): Promise<number> {
     const tokenStore =
       `the OS keyring ("Codex MCP Credentials"; on Windows, its encrypted secrets store in ${pathLabel(home)}), ` +
       `else in ${pathLabel(pathlibJoin(home, ".credentials.json"))}`;
-    const lane = queryParam(written, "guardrails");
+    const lane = guardrailsLane(written);
     const after = [oauthLoginNote("codex", name, cli.program !== null, tokenStore)];
-    if (lane !== undefined && isUuid(lane)) after.push(...codexOauthDigestNotes(deps, input, parseUuid(lane), written));
+    if (lane !== null) after.push(...codexOauthDigestNotes(deps, input, lane, written));
     after.push(
       "Restart Codex (or start a new session) to load the entry.",
       `Check it with: ${shellCommand(["codex", "mcp", "get", name])}`,
@@ -3077,8 +3086,8 @@ async function runCodex(deps: CliDeps, args: ParsedArgs): Promise<number> {
       `starts Codex, e.g. \`export ${keyEnv}=<your-api-key>\` in your shell profile. ` +
       "(Codex refuses an inline bearer_token on a URL entry.)",
   ];
-  const lane = queryParam(written, "guardrails");
-  if (lane !== undefined && isUuid(lane)) after.push(...codexDigestNotes(parseUuid(lane), written, keyEnv));
+  const lane = guardrailsLane(written);
+  if (lane !== null) after.push(...codexDigestNotes(lane, written, keyEnv));
   after.push(
     "Restart Codex (or start a new session) to load the entry.",
     `Check it with: ${shellCommand(["codex", "mcp", "get", name])}`,

@@ -32,6 +32,19 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `--api-key-env` (`--mcp-url`, else `KAGURA_MCP_URL` or the default since
   0.28.1).
 
+### Fixed
+
+- An id padded with whitespace is refused before any request, as the
+  Python SDK refuses it: `forget({ memoryIds })` and `restoreMemory` read
+  each id as Python's `uuid.UUID` does, which does not trim, and still
+  send the ids as given; `AgentsClient.bootstrap` refuses a padded
+  `agentId` and still puts the canonical form in the path. They used to
+  trim before checking, so a padded id passed the local check, and
+  `forget` and `restoreMemory` sent it padded. The other spellings Python
+  reads (any case, `{braces}`, `urn:uuid:`, dashless) are read as before.
+  `setup codex` no longer promises a guardrail digest for a padded
+  `?guardrails=` value in `--mcp-url`.
+
 ## [0.28.1] - 2026-12-18
 
 ### Fixed

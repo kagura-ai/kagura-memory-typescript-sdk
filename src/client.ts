@@ -109,7 +109,7 @@ import {
 } from "./pyModels.js";
 import { hasLoneSurrogate, STRING_UNICODE } from "./pydanticNumber.js";
 import { meetsMinimum, requireVersion } from "./versionCheck.js";
-import { pyStrip } from "./pyCompat.js";
+import { pyStrip, uuidOrNone } from "./pyCompat.js";
 // Session tools (#86).
 import { KaguraPartialSessionRollbackError } from "./errors.js";
 import type {
@@ -155,7 +155,6 @@ import {
   TOOL_DESCRIPTIONS,
 } from "./pyModels.js";
 import { MAX_CHARS_MAX, MAX_CHARS_MIN } from "./responseBudget.js";
-import { parseUuid } from "./uuid.js";
 import { isSet, pyFloatRepr, pyRepr, pyStr, pyTypeName } from "./python.js";
 import {
   ResponseReader,
@@ -2514,7 +2513,9 @@ function optionLabel(options: object, camel: string): string {
  * Refuse a `forget({ memoryIds })` list the server would refuse, before any
  * request: not 1-50 ids, an id that is not a UUID, or the same id twice,
  * compared as the server compares them — as UUIDs, so two spellings of one
- * id (case, braces) are the same id. The ids go out as given.
+ * id (case, braces) are the same id. Each id is read as Python's
+ * `uuid.UUID` reads it ({@link uuidOrNone}), so one padded with whitespace
+ * is refused, as the Python SDK refuses it. The ids go out as given.
  *
  * @param name The option's name in the message.
  */
@@ -2525,12 +2526,8 @@ function checkedMemoryIds(memoryIds: unknown, name: string): string[] {
   }
   const seen = new Set<string>();
   ids.forEach((value, index) => {
-    let parsed: string;
-    try {
-      parsed = parseUuid(value);
-    } catch {
-      throw new Error(`${name}[${index}] is not a memory UUID`);
-    }
+    const parsed = uuidOrNone(value);
+    if (parsed === null) throw new Error(`${name}[${index}] is not a memory UUID`);
     if (seen.has(parsed)) throw new Error(`${name} lists ${parsed} more than once`);
     seen.add(parsed);
   });
@@ -4986,7 +4983,9 @@ export class KaguraClient {
    * The REST twin `POST /api/v1/memory/{memory_id}/restore` is not wrapped.
    *
    * @throws Error before any request if `memoryId` is not a string or not a
-   *   UUID (as `forget({ memoryIds })` checks each id). It is sent as given.
+   *   UUID as Python's `uuid.UUID` reads it, so one padded with whitespace
+   *   is refused (as `forget({ memoryIds })` checks each id). It is sent as
+   *   given.
    * @throws KaguraNotFoundError for `memory_not_found`: no such memory, the
    *   caller may not see or change it, it is outside the given `contextId`,
    *   or the purge removed it (`changesSince` lists the ids `forget`
@@ -5016,10 +5015,9 @@ export class KaguraClient {
       throw new Error(`${name} must be a string, got ${memoryId === null ? "null" : typeof memoryId}`);
     }
     // As forget({ memoryIds }): the server parses it as a UUID
-    // (invalid_memory_id_format). Sent as given.
-    try {
-      parseUuid(memoryId);
-    } catch {
+    // (invalid_memory_id_format), as Python's uuid.UUID reads it, untrimmed.
+    // Sent as given.
+    if (uuidOrNone(memoryId) === null) {
       throw new Error(`${name} is not a memory UUID: ${JSON.stringify(memoryId)}`);
     }
     const args: Record<string, unknown> = { memory_id: memoryId };

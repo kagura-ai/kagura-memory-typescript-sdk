@@ -20,7 +20,7 @@ import { buildBootstrapPayload } from "./agentBootstrap.js";
 import type { GetAgentBootstrapOptions } from "./agentBootstrap.js";
 import type { AgentBootstrapResponse } from "./models.js";
 import { KaguraRestClient } from "./restBase.js";
-import { parseUuid } from "./uuid.js";
+import { uuidOrNone } from "./pyCompat.js";
 
 /**
  * REST API client for agent bootstrap (memory-cloud v0.49.0+).
@@ -51,13 +51,12 @@ export class AgentsClient extends KaguraRestClient {
    *   integer in 10,000-100,000, before any request.
    */
   async bootstrap(options: GetAgentBootstrapOptions): Promise<AgentBootstrapResponse> {
-    let agentId: string;
-    try {
-      agentId = parseUuid(options.agentId);
-    } catch {
-      // Normalize instead of interpolating the raw input: a non-UUID
-      // would otherwise reach the URL path and surface as a misleading
-      // uniform 404 (or worse, a path traversal attempt).
+    // Normalize instead of interpolating the raw input: a non-UUID would
+    // otherwise reach the URL path and surface as a misleading uniform 404
+    // (or worse, a path traversal attempt). Read as the Python SDK's
+    // normalize_uuid reads it (uuid.UUID, untrimmed): a padded id is refused.
+    const agentId = typeof options.agentId === "string" ? uuidOrNone(options.agentId) : null;
+    if (agentId === null) {
       throw new Error(`agentId must be a UUID, got ${JSON.stringify(options.agentId)}`);
     }
     const resp = await this.request("POST", `/api/v1/agents/${agentId}/bootstrap`, {

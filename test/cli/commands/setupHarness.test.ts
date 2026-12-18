@@ -659,6 +659,20 @@ describe("setup codex", () => {
       expect(notes(h)).not.toContain(HOOKS_NOTE);
     });
 
+    // The lane is read as Python's uuid.UUID reads it, untrimmed: a padded
+    // value is no context, so no digest is promised for it.
+    it.each(["%20", "%09"])("promises no digest for a guardrails value in --mcp-url padded with %s", async (pad) => {
+      const h = harness(codex);
+      await runCli(setup("codex", "--mcp-url", `${MCP_URL}?guardrails=${pad}${CONTEXT}`), h.deps);
+      expect(notes(h).join("\n")).not.toContain("guardrails digest");
+    });
+
+    it("promises the digest for a guardrails value in --mcp-url spelled another way", async () => {
+      const h = harness(codex);
+      await runCli(setup("codex", "--mcp-url", `${MCP_URL}?guardrails=${CONTEXT.toUpperCase()}`), h.deps);
+      expect(notes(h).join("\n")).toContain(`kagura-memory guardrails digest ${CONTEXT} --target instructions`);
+    });
+
     it("keeps one in KAGURA_MCP_URL too, which --mcp-url defaults to", async () => {
       hooksOn();
       process.env.KAGURA_MCP_URL = `${MCP_URL}?guardrails=${CONTEXT}`;
