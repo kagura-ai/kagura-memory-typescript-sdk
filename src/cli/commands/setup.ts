@@ -2842,12 +2842,13 @@ function digestPreview(context: string, url: McpUrl): string {
  */
 /**
  * The context a written URL's `?guardrails=` names, canonical, or `null`
- * for `off`, none, or a value that is no UUID as Python's `uuid.UUID`
- * reads it (untrimmed, so a padded one is none).
+ * for `off`, none, or a value that is no UUID. Stripped first, as the
+ * server's `select_guardrail_context` and Python's `normalize_guardrails`
+ * read it, so a padded lane still names its context.
  */
 function guardrailsLane(url: ParsedMcpUrl): string | null {
   const lane = queryParam(url, "guardrails");
-  return lane === undefined ? null : uuidOrNone(lane);
+  return lane === undefined ? null : uuidOrNone(pyStrip(lane));
 }
 
 function codexDigestNotes(context: string, url: ParsedMcpUrl, keyEnv: string): string[] {
