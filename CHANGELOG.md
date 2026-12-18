@@ -39,9 +39,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   project file's `mcp_url` would become the entry's URL (pass `--mcp-url`
   for that server). The harness setups' `--mcp-url` now defaults to
   `KAGURA_MCP_URL`, then the default, never to a `.kagura.json`
-  `mcp_url`; so `setup codex --agents-md` with a key-only `.kagura.json`
-  and `KAGURA_MCP_URL` set now stops, since the export's key is for
-  another server than the entry, and says to set that file's `mcp_url` or
+  `mcp_url`; so `setup codex --agents-md` whose export would use a
+  `.kagura.json` `api_key` for another server than the entry's (that
+  file's `mcp_url`, or a key-only file with `KAGURA_MCP_URL` set) now
+  stops with nothing written, and says to set that file's `mcp_url` or
   pass `--mcp-url`. `setup claude` refuses a blank file `api_key` rather
   than writing it, and treats a blank `KAGURA_API_KEY` as unset. Which credential wins is
   unchanged, and the library clients (`KaguraClient`, `fromMcpUrl`), the
