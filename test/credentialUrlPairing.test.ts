@@ -162,7 +162,8 @@ function setupClaudeSource(c: Cell): "cwd" | "env" | null {
 }
 
 function setupClaudeDest(c: Cell, source: "cwd" | "env" | "typed"): string {
-  if (source === "cwd") return c.cwd?.mcp_url ? "cwd .kagura.json mcp_url" : c.envUrl ? "KAGURA_MCP_URL" : "default";
+  if (source === "cwd") return c.cwd?.mcp_url ? "cwd .kagura.json mcp_url" : "default";
+  if (source === "typed") return "default";
   return c.envUrl ? "KAGURA_MCP_URL" : "default";
 }
 
@@ -208,6 +209,16 @@ const EXPECT: Record<string, (c: Cell) => Expected> = {
     const dest = setupClaudeDest(c, "typed");
     // A typed key is no file's: the file's mcp_url is passed over.
     return { result: `explicit apiKey -> ${dest}`, notice: Boolean(c.cwd?.mcp_url) };
+  },
+  "cli setup claude --scope user (printed add-json entry)": (c) => {
+    const used = setupClaudeSource(c);
+    if (used === null) return { result: "none", notice: false };
+    // The entry sends $KAGURA_MCP_API_KEY, not the project file's key, so
+    // that file's mcp_url is never its URL: setup refuses instead.
+    if (used === "cwd" && c.cwd?.mcp_url) return { result: "refused", notice: false };
+    const dest = used === "cwd" ? "default" : c.envUrl ? "KAGURA_MCP_URL" : "default";
+    const file = c.cwd ? { where: "cwd" as const, spec: c.cwd } : null;
+    return { result: `$KAGURA_MCP_API_KEY -> ${dest}`, notice: notice(file, used, dest) };
   },
   "cli setup claude --mcp-url typed (written .mcp.json)": (c) => {
     const used = setupClaudeSource(c);
@@ -376,6 +387,18 @@ const PATHS: Record<string, (box: Sandbox) => Promise<Run>> = {
   "cli setup claude (written .mcp.json)": (box) => writtenEntry(["setup", "claude", "-y"], box),
   "cli setup claude --api-key typed (written .mcp.json)": (box) =>
     writtenEntry(["setup", "claude", "-y", "--api-key", EXPLICIT_KEY], box),
+  "cli setup claude --scope user (printed add-json entry)": async (box) => {
+    const r = await cli(["setup", "claude", "-y", "--scope", "user"], box);
+    if (r.err.some((line) => line.includes("the user-scope entry sends") && line.includes("Nothing was written"))) {
+      return { result: "refused", err: r.err };
+    }
+    const line = r.err.find((l) => l.includes("add-json"));
+    if (line === undefined) return { result: "none", err: r.err };
+    const entry = JSON.parse(/'(\{.*\})'/.exec(line)![1]!) as { url: string; headers: { Authorization: string } };
+    const host = new URL(entry.url).host;
+    const auth = entry.headers.Authorization === "Bearer ${KAGURA_MCP_API_KEY}" ? "$KAGURA_MCP_API_KEY" : "other";
+    return { result: `${auth} -> ${DESTINATION[host] ?? host}`, err: r.err };
+  },
   "cli setup claude --mcp-url typed (written .mcp.json)": (box) =>
     writtenEntry(["setup", "claude", "-y", "--mcp-url", "https://explicit.test/mcp"], box),
   "cli setup codex --dry-run (entry sends $KAGURA_API_KEY)": async (box) => {
@@ -407,7 +430,8 @@ const PATHS: Record<string, (box: Sandbox) => Promise<Run>> = {
   },
 };
 
-const NOTICE = /^Note: the mcp_url in .*\.kagura\.json \(https:\/\/[a-z-]+\.test\/mcp\) was not used/;
+const NOTICE =
+  /^Note: the mcp_url in .*\.kagura\.json \(https:\/\/[a-z-]+\.test\/mcp\) (was not used|is not the entry's URL)/;
 
 // --- the table --------------------------------------------------------------
 

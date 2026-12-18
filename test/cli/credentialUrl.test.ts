@@ -23,7 +23,7 @@ const PROFILE = "https://profile.test/mcp";
 describe("urlFor", () => {
   it.each([
     ["flag", { flag: FLAG, env: ENV, file: FILE }, FLAG],
-    ["flag", { env: ENV, file: FILE }, ENV],
+    ["flag", { env: ENV, file: FILE }, DEFAULT_MCP_URL],
     ["flag", { file: FILE }, DEFAULT_MCP_URL],
     ["env", { flag: FLAG, env: ENV, file: FILE }, FLAG],
     ["env", { env: ENV, file: FILE }, ENV],
@@ -38,11 +38,10 @@ describe("urlFor", () => {
     expect(urlFor(origin, urls)).toBe(want);
   });
 
-  it("lets setup claude keep KAGURA_MCP_URL behind its project file's own key", () => {
-    expect(urlFor("config", { env: ENV }, true)).toBe(ENV);
-    expect(urlFor("config", { file: FILE, env: ENV }, true)).toBe(FILE);
-    // Never for another source.
-    expect(urlFor("env", { file: FILE }, true)).toBe(DEFAULT_MCP_URL);
+  it("never sends a typed --api-key or a file api_key to KAGURA_MCP_URL", () => {
+    expect(urlFor("flag", { env: ENV })).toBe(DEFAULT_MCP_URL);
+    expect(urlFor("config", { env: ENV })).toBe(DEFAULT_MCP_URL);
+    expect(urlFor("config", { file: FILE, env: ENV })).toBe(FILE);
   });
 });
 
@@ -51,6 +50,11 @@ describe("configCredential and mcpClientOptions", () => {
     expect(configCredential({ api_key: "k", mcp_url: FILE })).toEqual({ apiKey: "k", mcpUrl: FILE });
     expect(mcpClientOptions({ api_key: "k", mcp_url: FILE })).toEqual({ apiKey: "k", mcpUrl: FILE });
     expect(mcpClientOptions({ api_key: "k" })).toEqual({ apiKey: "k" });
+  });
+
+  it("read a blank mcp_url as none, so the file's key goes to the default", () => {
+    expect(configCredential({ api_key: "k", mcp_url: "  " })).toEqual({ apiKey: "k", mcpUrl: null });
+    expect(mcpClientOptions({ api_key: "k", mcp_url: "  " })).toEqual({ apiKey: "k" });
   });
 
   it.each([{ mcp_url: FILE }, { api_key: "", mcp_url: FILE }, { api_key: " \t ", mcp_url: FILE }, { api_key: 5, mcp_url: FILE }])(

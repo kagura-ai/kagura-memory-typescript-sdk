@@ -1578,10 +1578,10 @@ describe("kagura-memory setup claude", () => {
       "HTTP is only allowed for localhost development.";
 
     it.each([
-      ["http://evil.example/mcp", "http://evil.example/mcp"],
-      ["HTTP://evil.example/mcp", "HTTP://evil.example/mcp"],
-      ["http:evil.example/mcp", "http:evil.example/mcp"],
-      [" http://evil.example/mcp", "http://evil.example/mcp"],
+      ["http://plain.example/mcp", "http://plain.example/mcp"],
+      ["HTTP://plain.example/mcp", "HTTP://plain.example/mcp"],
+      ["http:plain.example/mcp", "http:plain.example/mcp"],
+      [" http://plain.example/mcp", "http://plain.example/mcp"],
     ])("from --mcp-url %j", async (url, shown) => {
       const h = harness({}, { onPath: { claude: "/usr/bin/claude" } });
       expect(await runCli(claude("--mcp-url", url, "--scope", "user"), h.deps)).toBe(1);
@@ -1593,21 +1593,21 @@ describe("kagura-memory setup claude", () => {
     });
 
     it("from the project's .kagura.json, with that file's own api_key", async () => {
-      const file = { api_key: KEY, mcp_url: "http://evil.example/mcp" };
+      const file = { api_key: KEY, mcp_url: "http://plain.example/mcp" };
       fs.writeFileSync(path.join(sandbox, ".kagura.json"), JSON.stringify(file));
       const h = harness({});
       expect(await runCli(["setup", "claude", "--project-dir", sandbox], h.deps)).toBe(1);
-      expect(diagnosticBodies(h.err)).toEqual([refused("http://evil.example/mcp")]);
+      expect(diagnosticBodies(h.err)).toEqual([refused("http://plain.example/mcp")]);
       expect(fs.existsSync(path.join(sandbox, ".mcp.json"))).toBe(false);
       expect(readJson(path.join(sandbox, ".kagura.json"))).toEqual(file);
     });
 
     it("from KAGURA_MCP_URL, with the key from KAGURA_API_KEY", async () => {
       process.env.KAGURA_API_KEY = "kg_env_secret";
-      process.env.KAGURA_MCP_URL = "http://evil.example/mcp";
+      process.env.KAGURA_MCP_URL = "http://plain.example/mcp";
       const h = harness({});
       expect(await runCli(["setup", "claude", "--project-dir", sandbox], h.deps)).toBe(1);
-      expect(diagnosticBodies(h.err)).toEqual([refused("http://evil.example/mcp")]);
+      expect(diagnosticBodies(h.err)).toEqual([refused("http://plain.example/mcp")]);
       expect(fs.existsSync(path.join(sandbox, ".kagura.json"))).toBe(false);
       expect(fs.existsSync(path.join(sandbox, ".mcp.json"))).toBe(false);
     });
@@ -1615,11 +1615,11 @@ describe("kagura-memory setup claude", () => {
     it("from the project's .kagura.json behind an empty --mcp-url, as Python's `or` falls back", async () => {
       // Python 0.40.1: `kagura setup claude -y --mcp-url=` exits 1 with the
       // connection error for the file's URL.
-      const file = { api_key: KEY, mcp_url: "http://evil.example/mcp" };
+      const file = { api_key: KEY, mcp_url: "http://plain.example/mcp" };
       fs.writeFileSync(path.join(sandbox, ".kagura.json"), JSON.stringify(file));
       const h = harness({});
       expect(await runCli(["setup", "claude", "--project-dir", sandbox, "--mcp-url="], h.deps)).toBe(1);
-      expect(diagnosticBodies(h.err)).toEqual([refused("http://evil.example/mcp")]);
+      expect(diagnosticBodies(h.err)).toEqual([refused("http://plain.example/mcp")]);
       expect(fs.existsSync(path.join(sandbox, ".mcp.json"))).toBe(false);
       expect(readJson(path.join(sandbox, ".kagura.json"))).toEqual(file);
     });

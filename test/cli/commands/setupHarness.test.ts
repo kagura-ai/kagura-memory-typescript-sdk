@@ -379,17 +379,17 @@ describe("setup codex", () => {
     const configured = harness(codex, { mcp_url: "https://cloned.test/mcp" });
     await runCli(["setup", "codex"], configured.deps);
     expect(configured.runs[0]![5]).toBe("https://memory.kagura-ai.com/mcp");
-    expect(configured.err.filter((line) => line.includes("was not used"))).toEqual([
-      "Note: the mcp_url in .kagura.json (https://cloned.test/mcp) was not used: it goes only with an api_key " +
-        "in that same file, and KAGURA_API_KEY was sent to https://memory.kagura-ai.com/mcp. To use that " +
-        "server, set KAGURA_MCP_URL=https://cloned.test/mcp to send KAGURA_API_KEY there, or put that " +
-        "server's api_key in .kagura.json.",
+    expect(configured.err.filter((line) => line.includes("is not the entry's URL"))).toEqual([
+      "Note: the mcp_url in .kagura.json (https://cloned.test/mcp) is not the entry's URL: the entry sends " +
+        "$KAGURA_API_KEY, so its URL is --mcp-url, else KAGURA_MCP_URL, else the default, here " +
+        "https://memory.kagura-ai.com/mcp. To use that server, pass --mcp-url https://cloned.test/mcp or set " +
+        "KAGURA_MCP_URL to it.",
     ]);
 
     const bare = harness(codex);
     await runCli(["setup", "codex"], bare.deps);
     expect(bare.runs[0]![5]).toBe("https://memory.kagura-ai.com/mcp");
-    expect(bare.err.filter((line) => line.includes("was not used"))).toEqual([]);
+    expect(bare.err.filter((line) => line.includes("is not the entry's URL"))).toEqual([]);
   });
 
   describe("the options v0.10 took, now accepted and inert", () => {
@@ -2225,9 +2225,32 @@ describe("--agents-md", () => {
       expect(diagnosticBodies(h.err)).toEqual([
         "Error: Nothing was written: the AGENTS.md export would use the .kagura.json credential,\n" +
           "  which is for https://memory.kagura-ai.com, but --mcp-url is on https://kagura.example.com.\n" +
-          "  Set KAGURA_PROFILE to a login on that server, or KAGURA_MCP_URL to it for\n" +
-          "  KAGURA_API_KEY.",
+          "  Set KAGURA_PROFILE to a login on that server, or mcp_url in .kagura.json to it\n" +
+          "  (beside its api_key).",
       ]);
+    });
+
+    it("names the file's mcp_url and --mcp-url when KAGURA_MCP_URL moves the entry off a file key's server", async () => {
+      // A key-only .kagura.json goes to the default; KAGURA_MCP_URL is for
+      // KAGURA_API_KEY and moves only the entry, so the two differ.
+      process.env.KAGURA_MCP_URL = "https://kagura.example.com/mcp";
+      try {
+        const h = harness({
+          ...codex,
+          auth: { kind: "static", apiKey: EXPORT_KEY, mcpUrl: "https://memory.kagura-ai.com/mcp", source: "config" },
+        });
+        const args = ["setup", "codex", "-c", CONTEXT, "--agents-md"];
+        expect(await runCli(args, h.deps)).toBe(1);
+        expect(diagnosticBodies(h.err)).toEqual([
+          "Error: Nothing was written: the AGENTS.md export would use the .kagura.json credential,\n" +
+            "  which is for https://memory.kagura-ai.com, but the MCP URL is on https://kagura.example.com.\n" +
+            "  Set KAGURA_PROFILE to a login on that server, or mcp_url in .kagura.json to it\n" +
+            "  (beside its api_key), or pass --mcp-url for https://memory.kagura-ai.com.",
+        ]);
+        expect(h.runs).toEqual([]);
+      } finally {
+        delete process.env.KAGURA_MCP_URL;
+      }
     });
 
     it.each([

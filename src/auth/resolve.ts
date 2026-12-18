@@ -136,7 +136,8 @@ export function configCredential(config: KaguraConfig): { apiKey: string; mcpUrl
   const apiKey = config.api_key;
   if (typeof apiKey !== "string" || !apiKey.trim()) return null;
   const mcpUrl = config.mcp_url;
-  return { apiKey, mcpUrl: typeof mcpUrl === "string" && mcpUrl ? mcpUrl : null };
+  // A blank or whitespace-only mcp_url is none, as configMcpUrl reads it.
+  return { apiKey, mcpUrl: typeof mcpUrl === "string" && mcpUrl.trim() ? mcpUrl : null };
 }
 
 /**

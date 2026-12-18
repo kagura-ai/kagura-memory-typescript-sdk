@@ -7,7 +7,7 @@
  *
  * | credential                   | URL                                                     |
  * | ---------------------------- | ------------------------------------------------------- |
- * | a typed `--api-key`          | `--mcp-url`, else `KAGURA_MCP_URL`, else the default    |
+ * | a typed `--api-key`          | `--mcp-url`, else the default                           |
  * | `KAGURA_API_KEY`             | `--mcp-url`, else `KAGURA_MCP_URL`, else the default    |
  * | an OAuth profile             | `--mcp-url` / `--server`, else the profile's stored URL |
  * | a `.kagura.json` `api_key`   | that same file's `mcp_url`, else the default            |
@@ -17,7 +17,8 @@
  * `mcp_url` therefore never decides where a key or token from anywhere
  * else is sent; a blank `api_key` in it is no key, and leaves its
  * `mcp_url` unused too. What the CLI read from the file and forwards is
- * not "typed": only flags are. Which credential wins is unchanged.
+ * not "typed": only flags are. `KAGURA_MCP_URL` goes with `KAGURA_API_KEY`
+ * only. Which credential wins is unchanged.
  *
  * When the file's `mcp_url` is passed over and differs from the URL used,
  * the CLI says so once on stderr ({@link noteUnusedConfigUrl}), never
@@ -49,29 +50,19 @@ export interface UrlSources {
   profile?: string | null | undefined;
 }
 
-/**
- * The URL a credential of `origin` is sent to, by the rule above. `setup
- * claude` keeps `KAGURA_MCP_URL` as the last fallback for its project
- * file's own key, as it always has (`fileThenEnv`).
- */
-export function urlFor(
-  origin: CredentialOrigin,
-  urls: UrlSources,
-  fileThenEnv = false,
-): string {
+/** The URL a credential of `origin` is sent to, by the rule above. */
+export function urlFor(origin: CredentialOrigin, urls: UrlSources): string {
   const pick = (...values: (string | null | undefined)[]): string | undefined =>
     values.find((v): v is string => typeof v === "string" && v !== "");
   switch (origin) {
     case "flag":
+      return pick(urls.flag) ?? DEFAULT_MCP_URL;
     case "env":
       return pick(urls.flag, urls.env) ?? DEFAULT_MCP_URL;
     case "oauth":
       return pick(urls.flag, urls.profile) ?? DEFAULT_MCP_URL;
     case "config":
-      return (
-        pick(urls.flag, urls.file, fileThenEnv ? urls.env : undefined) ??
-        DEFAULT_MCP_URL
-      );
+      return pick(urls.flag, urls.file) ?? DEFAULT_MCP_URL;
   }
 }
 
@@ -109,7 +100,7 @@ export function configMcpUrl(
 }
 
 /** Two MCP URLs compared as the clients use them: trimmed, trailing slashes dropped. */
-function sameUrl(a: string, b: string): boolean {
+export function sameUrl(a: string, b: string): boolean {
   const norm = (u: string) => u.trim().replace(/\/+$/, "");
   return norm(a) === norm(b);
 }
@@ -168,6 +159,46 @@ export function unusedConfigUrlNotice(
     `Note: the mcp_url in ${label} (${fileUrl}) was not used: it goes only with an api_key in that same ` +
     `file, and ${NAMED[origin]} was sent to ${usedUrl.trim().replace(/\/+$/, "")}. ` +
     `To use that server, ${remedy(origin, fileUrl, label)}.`
+  );
+}
+
+/**
+ * The one-line notice for `KAGURA_MCP_URL` passed over for a credential
+ * it does not go with (a typed `--api-key`, or a `.kagura.json` `api_key`),
+ * or `null` when it is unset or equals the URL used. `credential` names
+ * the credential, never its value.
+ */
+export function unusedEnvUrlNotice(
+  envUrl: string | null | undefined,
+  credential: string,
+  usedUrl: string,
+): string | null {
+  if (!envUrl || !envUrl.trim() || sameUrl(envUrl, usedUrl)) return null;
+  return (
+    `Note: KAGURA_MCP_URL (${envUrl}) was not used: it goes only with KAGURA_API_KEY, and ${credential} ` +
+    `goes to ${usedUrl.trim().replace(/\/+$/, "")}. To use that server, pass --mcp-url ${envUrl}.`
+  );
+}
+
+/**
+ * The notice for a harness setup (codex, hermes, openclaw) whose entry
+ * does not take a `.kagura.json` `mcp_url`: the entry reads its key from
+ * the variable `keyEnv` (or, with `keyEnv` null, signs in itself), so its
+ * URL is `--mcp-url`, else `KAGURA_MCP_URL`, else the default. `null`
+ * when the file has no `mcp_url` or it equals the entry's URL.
+ */
+export function harnessUnusedUrlNotice(
+  label: string,
+  fileUrl: string | null,
+  keyEnv: string | null,
+  entryUrl: string,
+): string | null {
+  if (fileUrl === null || sameUrl(fileUrl, entryUrl)) return null;
+  const reads = keyEnv === null ? "signs in itself" : `sends $${keyEnv}`;
+  return (
+    `Note: the mcp_url in ${label} (${fileUrl}) is not the entry's URL: the entry ${reads}, so its URL ` +
+    `is --mcp-url, else KAGURA_MCP_URL, else the default, here ${entryUrl.trim().replace(/\/+$/, "")}. ` +
+    `To use that server, pass --mcp-url ${fileUrl} or set KAGURA_MCP_URL to it.`
   );
 }
 

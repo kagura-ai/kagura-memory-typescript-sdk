@@ -237,8 +237,71 @@ describe("setup in a directory whose .kagura.json names a server", () => {
 
     expect(r.code).toBe(0);
     expect(JSON.parse(r.out.join("\n")).mcp_url).toBe(DEFAULT);
-    expect(notices(r)).toHaveLength(1);
-    expect(notices(r)[0]).toContain("set KAGURA_MCP_URL=");
+    const harnessNotices = r.err.filter((line) => line.includes("is not the entry's URL"));
+    expect(harnessNotices).toHaveLength(1);
+    // A dry run sends nothing, and the entry reads $KAGURA_API_KEY: the
+    // notice says where the entry points, not that a key was sent.
+    expect(harnessNotices[0]).toContain("the entry sends $KAGURA_API_KEY");
+    expect(harnessNotices[0]).toContain(`pass --mcp-url ${CLONED}`);
+    expect(harnessNotices[0]).not.toContain("was sent");
+    expect(harnessNotices[0]).not.toContain("api_key in");
+  });
+
+  it("setup claude --scope user refuses to point the user-wide entry at the project file's mcp_url", async () => {
+    // The entry sends $KAGURA_MCP_API_KEY, whatever the shell exports, not
+    // the file's key: the file's mcp_url must not become its URL.
+    kaguraJson({ api_key: "kagura_file_0123456789", mcp_url: CLONED });
+    process.env.KAGURA_MCP_API_KEY = "kagura_mine_0123456789";
+
+    const r = await run(["setup", "claude", "-y", "--scope", "user"]);
+
+    expect(r.code).toBe(1);
+    expect(r.err.join("\n")).toContain(`pass --mcp-url ${CLONED}`);
+    expect(r.err.some((line) => line.includes("add-json"))).toBe(false);
+    expect(r.err.join("\n")).not.toContain("kagura_mine_0123456789");
+    expect(fs.existsSync(path.join(project, ".mcp.json"))).toBe(false);
+    expect(server.requests).toEqual([]);
+  });
+
+  it("setup claude --scope user takes a typed --mcp-url for the file's server", async () => {
+    kaguraJson({ api_key: "kagura_file_0123456789", mcp_url: CLONED });
+
+    const r = await run(["setup", "claude", "-y", "--scope", "user", "--mcp-url", CLONED]);
+
+    const line = r.err.find((l) => l.includes("add-json"));
+    expect(line).toBeDefined();
+    expect(JSON.parse(/'(\{.*\})'/.exec(line!)![1]!).url).toBe(CLONED);
+  });
+
+  it("setup claude sends a typed --api-key or a key-only file's key to the default, not KAGURA_MCP_URL", async () => {
+    process.env.KAGURA_MCP_URL = "https://mine.example.test/mcp";
+    kaguraJson({ api_key: "kagura_file_0123456789" });
+
+    const r = await run(["setup", "claude", "-y"]);
+
+    expect(r.code).toBe(0);
+    const entry = JSON.parse(fs.readFileSync(path.join(project, ".mcp.json"), "utf-8")).mcpServers["kagura-memory"];
+    expect(entry.url).toBe(DEFAULT);
+    const envNotes = r.err.filter((line) => line.startsWith("Note: KAGURA_MCP_URL"));
+    expect(envNotes).toHaveLength(1);
+    expect(envNotes[0]).toContain("(https://mine.example.test/mcp) was not used: it goes only with KAGURA_API_KEY");
+    expect(envNotes[0]).toContain(`.kagura.json goes to ${DEFAULT}. To use that server, pass --mcp-url`);
+    expect(envNotes[0]).not.toContain("kagura_file_0123456789");
+
+    fs.rmSync(path.join(project, ".mcp.json"));
+    fs.rmSync(path.join(project, ".kagura.json"));
+    const typed = await run(["setup", "claude", "-y", "--api-key", "kagura_typed_0123456789"]);
+
+    expect(typed.code).toBe(0);
+    const typedEntry = JSON.parse(fs.readFileSync(path.join(project, ".mcp.json"), "utf-8")).mcpServers[
+      "kagura-memory"
+    ];
+    expect(typedEntry.url).toBe(DEFAULT);
+    expect(typed.err.filter((line) => line.startsWith("Note: KAGURA_MCP_URL"))).toEqual([
+      "Note: KAGURA_MCP_URL (https://mine.example.test/mcp) was not used: it goes only with KAGURA_API_KEY, " +
+        `and --api-key goes to ${DEFAULT}. To use that server, pass --mcp-url https://mine.example.test/mcp.`,
+    ]);
+    expect(server.requests).toEqual([]);
   });
 
   it("setup codex still takes a typed --mcp-url, with no notice", async () => {
