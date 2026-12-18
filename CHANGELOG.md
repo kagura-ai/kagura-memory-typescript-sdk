@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.29.1] - 2026-12-18
+
 ### Changed
 
 - `resource ingest`, `ingest-batch` and `import`, and `secret put`,
@@ -4268,7 +4270,8 @@ Initial release — a TypeScript port of the
 - Dual ESM + CJS builds with bundled `.d.ts`; zero runtime dependencies;
   Node.js >= 18.
 
-[Unreleased]: https://github.com/kagura-ai/kagura-memory-typescript-sdk/compare/v0.29.0...HEAD
+[Unreleased]: https://github.com/kagura-ai/kagura-memory-typescript-sdk/compare/v0.29.1...HEAD
+[0.29.1]: https://github.com/kagura-ai/kagura-memory-typescript-sdk/compare/v0.29.0...v0.29.1
 [0.29.0]: https://github.com/kagura-ai/kagura-memory-typescript-sdk/compare/v0.28.1...v0.29.0
 [0.28.1]: https://github.com/kagura-ai/kagura-memory-typescript-sdk/compare/v0.28.0...v0.28.1
 [0.28.0]: https://github.com/kagura-ai/kagura-memory-typescript-sdk/compare/v0.27.0...v0.28.0
