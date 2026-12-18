@@ -318,8 +318,9 @@ describe("setup codex", () => {
     },
   );
 
-  it("refuses a plain-HTTP configured mcp_url too, before anything runs", async () => {
-    const h = harness(codex, { mcp_url: "http://example.com/mcp" });
+  it("refuses a plain-HTTP KAGURA_MCP_URL too, before anything runs", async () => {
+    process.env.KAGURA_MCP_URL = "http://example.com/mcp";
+    const h = harness(codex);
     expect(await runCli(["setup", "codex"], h.deps)).toBe(1);
     expect(h.err.join("\n")).toContain("MCP URL must use HTTPS for security (got: http://example.com/mcp)");
     expect(h.err.join("\n")).toContain("--mcp-url");
@@ -366,14 +367,29 @@ describe("setup codex", () => {
     });
   });
 
-  it("falls back to the configured mcp_url, then the default", async () => {
-    const configured = harness(codex, { mcp_url: "https://self.test/mcp/w/ws1" });
+  it("falls back to KAGURA_MCP_URL, then the default, never a .kagura.json mcp_url", async () => {
+    // The entry sends $KAGURA_API_KEY: a .kagura.json, which the current
+    // directory can supply, does not decide where that key goes.
+    process.env.KAGURA_MCP_URL = "https://self.test/mcp/w/ws1";
+    const fromEnv = harness(codex, { mcp_url: "https://cloned.test/mcp" });
+    await runCli(["setup", "codex"], fromEnv.deps);
+    expect(fromEnv.runs[0]![5]).toBe("https://self.test/mcp/w/ws1");
+    delete process.env.KAGURA_MCP_URL;
+
+    const configured = harness(codex, { mcp_url: "https://cloned.test/mcp" });
     await runCli(["setup", "codex"], configured.deps);
-    expect(configured.runs[0]![5]).toBe("https://self.test/mcp/w/ws1");
+    expect(configured.runs[0]![5]).toBe("https://memory.kagura-ai.com/mcp");
+    expect(configured.err.filter((line) => line.includes("was not used"))).toEqual([
+      "Note: the mcp_url in .kagura.json (https://cloned.test/mcp) was not used: it goes only with an api_key " +
+        "in that same file, and KAGURA_API_KEY was sent to https://memory.kagura-ai.com/mcp. To use that " +
+        "server, set KAGURA_MCP_URL=https://cloned.test/mcp to send KAGURA_API_KEY there, or put that " +
+        "server's api_key in .kagura.json.",
+    ]);
 
     const bare = harness(codex);
     await runCli(["setup", "codex"], bare.deps);
     expect(bare.runs[0]![5]).toBe("https://memory.kagura-ai.com/mcp");
+    expect(bare.err.filter((line) => line.includes("was not used"))).toEqual([]);
   });
 
   describe("the options v0.10 took, now accepted and inert", () => {
@@ -643,10 +659,10 @@ describe("setup codex", () => {
       expect(notes(h)).not.toContain(HOOKS_NOTE);
     });
 
-    it("keeps one in the configured mcp_url too, which --mcp-url defaults to", async () => {
-      // `setup claude` writes the URL as given, query included.
+    it("keeps one in KAGURA_MCP_URL too, which --mcp-url defaults to", async () => {
       hooksOn();
-      const h = harness(codex, { mcp_url: `${MCP_URL}?guardrails=${CONTEXT}` });
+      process.env.KAGURA_MCP_URL = `${MCP_URL}?guardrails=${CONTEXT}`;
+      const h = harness(codex);
       await runCli(["setup", "codex"], h.deps);
       expect(addedUrl(h)).toBe(`${MCP_URL}?guardrails=${CONTEXT}`);
       expect(notes(h)).not.toContain(HOOKS_NOTE);
@@ -1090,8 +1106,9 @@ describe("setup hermes", () => {
       expect(h.out.join("\n")).not.toContain(CONTEXT);
     });
 
-    it("says 'the MCP URL' for a context carried in the configured mcp_url", async () => {
-      const h = harness({}, { mcp_url: `${MCP_URL}?guardrails=${CONTEXT}` });
+    it("says 'the MCP URL' for a context carried in KAGURA_MCP_URL", async () => {
+      process.env.KAGURA_MCP_URL = `${MCP_URL}?guardrails=${CONTEXT}`;
+      const h = harness({});
       expect(await runCli(["setup", "hermes"], h.deps)).toBe(0);
       expect(notes(h).join("\n")).toContain("so the ?guardrails= value in the MCP URL has no effect there");
       expect(report(h).mcp_url).toBe(MCP_URL);
@@ -1108,8 +1125,9 @@ describe("setup hermes", () => {
       );
     });
 
-    it("says 'the MCP URL' for a guardrails=off carried in the configured mcp_url", async () => {
-      const h = harness({}, { mcp_url: `${MCP_URL}?guardrails=OFF` });
+    it("says 'the MCP URL' for a guardrails=off carried in KAGURA_MCP_URL", async () => {
+      process.env.KAGURA_MCP_URL = `${MCP_URL}?guardrails=OFF`;
+      const h = harness({});
       expect(await runCli(["setup", "hermes"], h.deps)).toBe(0);
       expect(notes(h).join("\n")).toContain("Warning: the MCP URL has ?guardrails=off");
     });
@@ -1597,19 +1615,21 @@ describe("the MCP URL (python-sdk#279)", () => {
     }
   });
 
-  it("refuses a configured mcp_url with no host (exit 1), naming --mcp-url", async () => {
+  it("refuses a KAGURA_MCP_URL with no host (exit 1), naming --mcp-url", async () => {
     // A fallback only this port has, so no usage error.
-    const h = harness(everywhere, { mcp_url: "memory.kagura-ai.com/mcp" });
+    process.env.KAGURA_MCP_URL = "memory.kagura-ai.com/mcp";
+    const h = harness(everywhere);
     expect(await runCli(["setup", "codex"], h.deps)).toBe(1);
     expect(diagnosticBodies(h.err)).toEqual([
-      "Error: the configured mcp_url is refused: use an https:// URL, e.g. " +
+      "Error: the MCP URL in KAGURA_MCP_URL is refused: use an https:// URL, e.g. " +
         "https://memory.kagura-ai.com/mcp/w/<workspace-id>. Pass --mcp-url for another.",
     ]);
     expect(h.runs).toEqual([]);
   });
 
-  it("reads a configured mcp_url as it reads --mcp-url", async () => {
-    const h = harness(everywhere, { mcp_url: ` ${MCP_URL}\t` });
+  it("reads KAGURA_MCP_URL as it reads --mcp-url", async () => {
+    process.env.KAGURA_MCP_URL = ` ${MCP_URL}\t`;
+    const h = harness(everywhere);
     expect(await runCli(["setup", "codex"], h.deps)).toBe(0);
     expect(h.runs[0]![5]).toBe(MCP_URL);
   });
@@ -2223,15 +2243,13 @@ describe("--agents-md", () => {
       expect(fs.readFileSync(target, "utf-8")).toBe(EXPORT_BLOCK);
     });
 
-    it("reads a padded configured mcp_url as the entry's URL is read", async () => {
+    it("reads a padded KAGURA_MCP_URL as the entry's URL is read", async () => {
       // The fallback only this port has: the entry gets the URL normalized,
-      // and the .kagura.json credential beside it names the same server.
+      // and the KAGURA_API_KEY credential beside it names the same server.
       const padded = " https://x.test/mcp/w/ws-1\t";
+      process.env.KAGURA_MCP_URL = padded;
       const target = path.join(sandbox, "A.md");
-      const h = harness(
-        { ...codex, auth: { kind: "static", apiKey: EXPORT_KEY, mcpUrl: padded, source: "config" } },
-        { api_key: EXPORT_KEY, mcp_url: padded },
-      );
+      const h = harness({ ...codex, auth: { kind: "static", apiKey: EXPORT_KEY, mcpUrl: padded, source: "env" } });
       expect(await runCli(["setup", "codex", "-c", CONTEXT, "--agents-md", target], h.deps)).toBe(0);
       expect(h.runs[0]![5]).toBe(`https://x.test/mcp/w/ws-1?guardrails=${CONTEXT}`);
       expect(new URL(h.rest.requests[0]!.url).host).toBe("x.test");
@@ -2246,14 +2264,15 @@ describe("--agents-md", () => {
       expect(h.runs).toEqual([]);
     });
 
-    it("names an OAuth profile, and says 'the MCP URL' for the configured one", async () => {
+    it("names an OAuth profile, and says 'the MCP URL' for KAGURA_MCP_URL's", async () => {
       const oauth = {
         kind: "oauth",
         oauth: { getAuthHeader: async () => "Bearer t" },
         mcpUrl: "https://memory.kagura-ai.com/mcp",
         workspaceId: null,
       } as ResolvedAuth;
-      const h = harness({ ...codex, auth: oauth }, { mcp_url: "https://kagura.example.com/mcp" });
+      process.env.KAGURA_MCP_URL = "https://kagura.example.com/mcp";
+      const h = harness({ ...codex, auth: oauth });
       expect(await runCli(["setup", "codex", "-c", CONTEXT, "--agents-md"], h.deps)).toBe(1);
       expect(diagnosticBodies(h.err)[0]).toBe(
         "Error: Nothing was written: the AGENTS.md export would use the OAuth profile " +

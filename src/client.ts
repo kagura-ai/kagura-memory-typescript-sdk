@@ -314,7 +314,14 @@ export type AgentWritePolicy = "deny" | "direct";
 export interface KaguraClientOptions {
   /** Explicit Kagura API key. When omitted, the resolution chain runs. */
   apiKey?: string;
-  /** Explicit MCP URL. When omitted, derived from the credential source. */
+  /**
+   * Explicit MCP URL. When omitted, derived from the credential source:
+   * the default for an explicit `apiKey`, `KAGURA_MCP_URL` (else the
+   * default) for `KAGURA_API_KEY`, the stored URL for an OAuth profile, and
+   * the same file's `mcp_url` (else the default) for a `.kagura.json`
+   * `api_key`. A `.kagura.json` `mcp_url` never goes with a credential
+   * from another source.
+   */
   mcpUrl?: string;
   /** Request timeout in milliseconds (default: 30000). */
   timeoutMs?: number;
@@ -2703,6 +2710,9 @@ export function detailsPageOverCap(
  *    `options.profile` or `KAGURA_PROFILE`, falling back to the file's
  *    `default_profile`.
  * 3. `.kagura.json` (cwd or `~/`) plus its own env fallback.
+ *
+ * Each credential goes to `mcpUrl` when given, else to a URL from its own
+ * source (see {@link KaguraClientOptions.mcpUrl}).
  */
 export class KaguraClient {
   readonly mcpUrl: string;

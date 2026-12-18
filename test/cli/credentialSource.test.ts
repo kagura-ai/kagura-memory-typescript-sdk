@@ -151,6 +151,7 @@ describe("resolveCliAuth", () => {
           seen.push(options!);
           return CONFIG_KEY;
         },
+        writeError: () => undefined,
       },
       config,
     );
@@ -162,7 +163,7 @@ describe("resolveCliAuth", () => {
     const failing = () => {
       throw new KaguraAuthError("No credentials found.\n  Run: kagura auth login");
     };
-    expect(() => resolveCliAuth({ resolveAuth: failing }, {})).toThrow(
+    expect(() => resolveCliAuth({ resolveAuth: failing, writeError: () => undefined }, {})).toThrow(
       new CliError("No credentials found.\n  Run: kagura auth login"),
     );
   });

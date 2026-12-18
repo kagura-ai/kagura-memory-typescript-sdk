@@ -30,6 +30,7 @@ import type { ServerInfo } from "../../models.js";
 import { pyRepr } from "../../python.js";
 import { meetsMinimum, requireVersion } from "../../versionCheck.js";
 import { rejectExtraArgs, type Command, type CommandDeps } from "../command.js";
+import { noteUnusedConfigUrl } from "../credentialUrl.js";
 import { formatJson } from "../output.js";
 import type { FlagSpec } from "../parseArgs.js";
 import type { CliDeps } from "../run.js";
@@ -650,6 +651,9 @@ async function checkServer(deps: CommandDeps, profile: string | undefined): Prom
     if (e instanceof KaguraAuthError) return authUnresolved(e);
     return [{ section: "server", status: "fail", message: excMessage(e) }];
   }
+  // A file mcp_url that goes with no credential here is named on stderr,
+  // as every command names it; the report itself stays on stdout.
+  noteUnusedConfigUrl(deps, config, resolved);
   // The auth-section line goes with the auth checks, wherever the server
   // check below stops.
   return [...checkApiKeyShape(resolved), ...(await checkResolvedServer(deps, profile, resolved))];

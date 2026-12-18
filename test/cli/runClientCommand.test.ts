@@ -13,11 +13,8 @@ import {
 } from "../../src/auth/credentials.js";
 import { KaguraClient } from "../../src/client.js";
 import { loadConfig, type KaguraConfig } from "../../src/config.js";
-import {
-  mcpOptions,
-  runClientCommand,
-  type ClientCommandContext,
-} from "../../src/cli/runClientCommand.js";
+import { mcpClientOptions as mcpOptions } from "../../src/cli/credentialUrl.js";
+import { runClientCommand, type ClientCommandContext } from "../../src/cli/runClientCommand.js";
 import { KaguraError, KaguraQuotaError } from "../../src/errors.js";
 import { CliUsageError } from "../../src/cli/parse.js";
 import { FakeServer, makeClient } from "../fakeServer.js";

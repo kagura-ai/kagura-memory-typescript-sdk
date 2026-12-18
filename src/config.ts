@@ -71,18 +71,34 @@ function readConfigFile(filePath: string, label: string): KaguraConfig {
 /** The configs {@link loadConfig} built from the environment, for {@link isEnvFallbackConfig}. */
 const ENV_FALLBACKS = new WeakSet<KaguraConfig>();
 
+/** The file each config {@link loadConfig} read came from, for {@link configFileLabel}. */
+const FILE_LABELS = new WeakMap<KaguraConfig, string>();
+
 /**
  * True for a config {@link loadConfig} built from the environment because
- * no `.kagura.json` exists: its `mcp_url` is `KAGURA_MCP_URL` or the
- * default, not a URL any file chose. The CLI forwards a file's `mcp_url`
- * to the MCP client, but not this one: as an explicit URL it would
- * override an OAuth profile's own server and send the profile's token to
- * the default one.
+ * no `.kagura.json` exists: its `api_key` is `KAGURA_API_KEY` and its
+ * `mcp_url` is `KAGURA_MCP_URL` or the default, not values any file
+ * chose. The CLI must not read them as a file's: the URL would override an
+ * OAuth profile's own server and send the profile's token to the default
+ * one.
  *
  * @internal Shared with the CLI; not part of the package's API.
  */
 export function isEnvFallbackConfig(config: KaguraConfig): boolean {
   return ENV_FALLBACKS.has(config);
+}
+
+/**
+ * The file a config {@link loadConfig} read, as messages name it
+ * (`.kagura.json` in the current directory, or `~/.kagura.json`), or
+ * `.kagura.json` for a config that came from elsewhere (a test's loader).
+ * `null` for {@link isEnvFallbackConfig} configs, which no file holds.
+ *
+ * @internal Shared with the CLI; not part of the package's API.
+ */
+export function configFileLabel(config: KaguraConfig): string | null {
+  if (ENV_FALLBACKS.has(config)) return null;
+  return FILE_LABELS.get(config) ?? ".kagura.json";
 }
 
 /**
@@ -92,6 +108,10 @@ export function isEnvFallbackConfig(config: KaguraConfig): boolean {
  * 1. `./.kagura.json` (current directory)
  * 2. `~/.kagura.json` (home directory)
  * 3. Environment variables (KAGURA_API_KEY, KAGURA_MCP_URL, KAGURA_MODEL)
+ *
+ * A file's `mcp_url` belongs to that file's own `api_key`: the current
+ * directory can be one the user did not write, so the clients never send
+ * `KAGURA_API_KEY` or an OAuth profile's token to it.
  */
 export function loadConfig(options: LoadConfigOptions = {}): KaguraConfig {
   const cwd = options.cwd ?? process.cwd();
@@ -100,12 +120,16 @@ export function loadConfig(options: LoadConfigOptions = {}): KaguraConfig {
 
   const localConfig = path.join(cwd, ".kagura.json");
   if (fs.existsSync(localConfig)) {
-    return readConfigFile(localConfig, ".kagura.json");
+    const config = readConfigFile(localConfig, ".kagura.json");
+    FILE_LABELS.set(config, "./.kagura.json");
+    return config;
   }
 
   const homeConfig = path.join(home, ".kagura.json");
   if (fs.existsSync(homeConfig)) {
-    return readConfigFile(homeConfig, "~/.kagura.json");
+    const config = readConfigFile(homeConfig, "~/.kagura.json");
+    FILE_LABELS.set(config, "~/.kagura.json");
+    return config;
   }
 
   const fallback: KaguraConfig = {

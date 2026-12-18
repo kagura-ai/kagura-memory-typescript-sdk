@@ -14,7 +14,7 @@ import { cliErrorMessage } from "../output.js";
 import { examples, requireArg, rejectExtraArgs, type Command, type CommandGroup } from "../command.js";
 import { CliError, parseChoice, parseFloatOption, parseIntOption, parseRanged, parseTags } from "../parse.js";
 import type { FlagSpec, ParsedArgs } from "../parseArgs.js";
-import { mcpOptions, resolveConfig, runClientCommand } from "../runClientCommand.js";
+import { makeMcpClient, resolveConfig, runClientCommand } from "../runClientCommand.js";
 
 const YES: FlagSpec = { name: "yes", short: "y", type: "switch", help: "Skip confirmation prompt" };
 
@@ -330,7 +330,7 @@ const sleepRollback: Command = {
     rejectExtraArgs(args, 2);
     const skipPrompt = args.flags.has("yes");
     const { config } = resolveConfig(deps, undefined, false);
-    const client = deps.makeClient(mcpOptions(config));
+    const client = makeMcpClient(deps, config);
     try {
       if (!skipPrompt) {
         // Python pre-fetches only when it is going to prompt, so `--yes`
