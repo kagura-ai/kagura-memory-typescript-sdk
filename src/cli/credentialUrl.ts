@@ -29,7 +29,10 @@
  * goes where that credential goes. When that credential is the `api_key`
  * of a `.kagura.json` in the current directory, that file would also
  * choose where the typed secret goes; such a command stops before sending
- * unless `--mcp-url` names the server ({@link typedSecretRefusal}).
+ * unless `--mcp-url` names the server ({@link typedSecretRefusal}). When
+ * it goes ahead under that file's `api_key` (the default server, or a
+ * typed `--mcp-url`), one line on stderr names the file whose account the
+ * value goes to ({@link typedSecretAccountNotice}).
  */
 
 import { DEFAULT_MCP_URL, configCredential } from "../auth/resolve.js";
@@ -289,5 +292,32 @@ export function typedSecretRefusal(
     `${secret} was not sent: the server it would go to, ${showUrl(own.mcpUrl)}, comes from the mcp_url in ` +
     `${label} in the current directory, and a value typed for this command goes only to a server you name. ` +
     "To send it there, pass --mcp-url with that server's URL."
+  );
+}
+
+/**
+ * The one-line notice for a command about to send a value the user typed
+ * or piped in for this call under the `api_key` of a `.kagura.json` read
+ * from the current directory (the test {@link typedSecretRefusal} uses),
+ * or `null` for any other credential: `~/.kagura.json`, `KAGURA_API_KEY`,
+ * an OAuth profile.
+ *
+ * A project folder holding its own key is a normal setup, so the command
+ * goes ahead; the line says whose account the value lands in. It names
+ * the file by its label only: nothing read from inside the file, and
+ * never the key or anything about it. The remedy holds whatever else is
+ * set up: elsewhere, `KAGURA_API_KEY`, an OAuth profile or
+ * `~/.kagura.json` is the account instead (or none is, and the command
+ * says so).
+ */
+export function typedSecretAccountNotice(
+  config: KaguraConfig,
+  auth: ResolvedAuth,
+): string | null {
+  if (auth.kind !== "static" || auth.source !== "config" || !isCurrentDirectoryConfig(config)) return null;
+  const label = configFileLabel(config) ?? ".kagura.json";
+  return (
+    `Note: this command runs under the api_key in ${label} (current directory); the value you give goes to ` +
+    "that account. To use another account, run it from a directory without a .kagura.json api_key."
   );
 }

@@ -168,8 +168,11 @@ interface Recorded {
 }
 
 const requests: Recorded[] = [];
+/** stderr lines and requests in the order they happened: `err:<line>` or `request`. */
+const timeline: string[] = [];
 const recorder: typeof fetch = async (input, init) => {
   const headers = new Headers(init?.headers);
+  timeline.push("request");
   requests.push({
     url: input instanceof Request ? input.url : String(input),
     auth: headers.get("authorization"),
@@ -204,6 +207,7 @@ beforeEach(() => {
   resetStateCache();
   resetProfileWarnings();
   requests.length = 0;
+  timeline.length = 0;
   vi.stubGlobal("fetch", recorder);
 });
 
@@ -256,7 +260,10 @@ async function run(
     argv,
     productionDeps({
       write: (line) => out.push(line),
-      writeError: (line) => err.push(line),
+      writeError: (line) => {
+        timeline.push(`err:${line}`);
+        err.push(line);
+      },
       which: () => null,
       execFile: async () => ({ code: 127, stdout: "", stderr: "" }),
       execAttached: undefined,
@@ -321,6 +328,11 @@ const REFUSAL = (secret: string) =>
   `Error: ${secret} was not sent: the server it would go to, ${CWD_URL}, comes from the mcp_url in ` +
   "./.kagura.json in the current directory, and a value typed for this command goes only to a server you " +
   "name. To send it there, pass --mcp-url with that server's URL.";
+
+/** The one stderr line for a call that runs under a current-directory `.kagura.json` api_key. */
+const ACCOUNT_NOTE =
+  "Note: this command runs under the api_key in ./.kagura.json (current directory); the value you give " +
+  "goes to that account. To use another account, run it from a directory without a .kagura.json api_key.";
 
 const NAMED: Record<string, string> = {
   "resource ingest": "the resource key (-k)",
@@ -416,7 +428,7 @@ describe("resource ingest end to end", () => {
       ],
     ]);
     expect(JSON.parse(r.out.join("\n"))).toMatchObject({ event_id: 7 });
-    expect(r.err).toEqual([]);
+    expect(r.err).toEqual([ACCOUNT_NOTE]);
   });
 
   it("stops before sending when the cwd file names the server, showing a URL that is not plain as such", async () => {
@@ -485,5 +497,218 @@ describe("resource ingest end to end", () => {
     expect(r.code).toBe(1);
     expect(requests).toEqual([]);
     expect(r.err).toEqual([REFUSAL("the resource key (-k)")]);
+  });
+});
+
+/**
+ * Which account a typed value goes to. When the account credential is the
+ * api_key of a `.kagura.json` in the current directory (not the home
+ * directory; a linked file counts), one line on stderr says so before
+ * anything is sent. Every other credential, and a refused call, prints
+ * nothing of the kind.
+ */
+describe("the account note", () => {
+  interface NoteCase {
+    name: string;
+    /** Set up the sources; may change the working directory. */
+    arrange: () => void;
+    /** Whether the note is printed, without and with `--mcp-url`. */
+    note: { plain: boolean; flag: boolean };
+    /** Refused without `--mcp-url` (the cwd file names another server). */
+    refusedPlain?: boolean;
+  }
+
+  const writeCwd = (spec: FileSpec) =>
+    fs.writeFileSync(path.join(project, ".kagura.json"), JSON.stringify(spec));
+  const writeHome = (spec: FileSpec) =>
+    fs.writeFileSync(path.join(home, ".kagura.json"), JSON.stringify(spec));
+  const profile = () => arrange({ name: "", env: false, envUrl: false, profile: true, flag: false });
+
+  const CASES: NoteCase[] = [
+    {
+      name: "cwd file api_key, no mcp_url",
+      arrange: () => writeCwd({ api_key: CWD_KEY }),
+      note: { plain: true, flag: true },
+    },
+    {
+      name: "cwd file api_key, the default mcp_url",
+      arrange: () => writeCwd({ api_key: CWD_KEY, mcp_url: `${DEFAULT_MCP_URL}/` }),
+      note: { plain: true, flag: true },
+    },
+    {
+      name: "cwd file api_key, another server's mcp_url",
+      arrange: () => writeCwd({ api_key: CWD_KEY, mcp_url: CWD_URL }),
+      note: { plain: false, flag: true },
+      refusedPlain: true,
+    },
+    {
+      name: "cwd file api_key + KAGURA_MCP_URL",
+      arrange: () => {
+        writeCwd({ api_key: CWD_KEY });
+        process.env.KAGURA_MCP_URL = "https://env-url.test/mcp";
+      },
+      note: { plain: true, flag: true },
+    },
+    {
+      name: "cwd .kagura.json is a link to a file elsewhere",
+      arrange: () => {
+        const target = path.join(root, "elsewhere.json");
+        fs.writeFileSync(target, JSON.stringify({ api_key: CWD_KEY }));
+        fs.symlinkSync(target, path.join(project, ".kagura.json"));
+      },
+      note: { plain: true, flag: true },
+    },
+    {
+      name: "cwd file api_key, a home file too",
+      arrange: () => {
+        writeCwd({ api_key: CWD_KEY });
+        writeHome({ api_key: HOME_KEY });
+      },
+      note: { plain: true, flag: true },
+    },
+    {
+      name: "home file api_key",
+      arrange: () => writeHome({ api_key: HOME_KEY }),
+      note: { plain: false, flag: false },
+    },
+    {
+      name: "home file api_key, run from the home directory",
+      arrange: () => {
+        writeHome({ api_key: HOME_KEY });
+        process.chdir(home);
+      },
+      note: { plain: false, flag: false },
+    },
+    {
+      name: "home file api_key, run from a link to the home directory",
+      arrange: () => {
+        writeHome({ api_key: HOME_KEY });
+        const link = path.join(root, "home-link");
+        fs.symlinkSync(home, link);
+        process.chdir(link);
+      },
+      note: { plain: false, flag: false },
+    },
+    {
+      name: "KAGURA_API_KEY over a cwd file api_key",
+      arrange: () => {
+        writeCwd({ api_key: CWD_KEY });
+        process.env.KAGURA_API_KEY = ENV_KEY;
+      },
+      note: { plain: false, flag: false },
+    },
+    {
+      name: "KAGURA_API_KEY over a cwd file api_key and mcp_url",
+      arrange: () => {
+        writeCwd({ api_key: CWD_KEY, mcp_url: CWD_URL });
+        process.env.KAGURA_API_KEY = ENV_KEY;
+      },
+      note: { plain: false, flag: false },
+    },
+    {
+      name: "an OAuth profile over a cwd file api_key",
+      arrange: () => {
+        writeCwd({ api_key: CWD_KEY });
+        profile();
+      },
+      note: { plain: false, flag: false },
+    },
+    {
+      name: "KAGURA_API_KEY, cwd file without an api_key",
+      arrange: () => {
+        writeCwd({ api_key: "   " });
+        process.env.KAGURA_API_KEY = ENV_KEY;
+      },
+      note: { plain: false, flag: false },
+    },
+    {
+      name: "an OAuth profile, no file",
+      arrange: profile,
+      note: { plain: false, flag: false },
+    },
+  ];
+
+  const KEYS = [CWD_KEY, HOME_KEY, ENV_KEY, "at-profile"];
+
+  describe.each(Object.keys(COMMANDS))("%s", (command) => {
+    it.each(
+      CASES.flatMap((c) => [
+        [`${c.name}`, c, false] as const,
+        [`${c.name} | --mcp-url`, c, true] as const,
+      ]),
+    )("%s", async (_name, c, flag) => {
+      process.env.KAGURA_AGE_IDENTITY = IDENTITY;
+      c.arrange();
+      const argv = [...COMMANDS[command]!(), ...(flag ? ["--mcp-url", FLAG_URL] : [])];
+
+      const r = await run(argv);
+
+      const noted = flag ? c.note.flag : c.note.plain;
+      expect(r.err.filter((line) => line === ACCOUNT_NOTE)).toHaveLength(noted ? 1 : 0);
+      // No other line says it, in part or in another form.
+      expect(r.err.filter((line) => line !== ACCOUNT_NOTE && line.includes("runs under"))).toEqual([]);
+      expect(r.out.join("\n")).not.toContain("runs under");
+      if (noted) {
+        // Printed before anything is sent, and something is sent.
+        expect(timeline.indexOf("request")).toBeGreaterThan(timeline.indexOf(`err:${ACCOUNT_NOTE}`));
+        expect(requests.length).toBeGreaterThan(0);
+      }
+      if (!flag && c.refusedPlain) {
+        expect(r.code).toBe(1);
+        expect(requests).toEqual([]);
+      }
+      // No key, and neither end of one, is printed (the note is the exact
+      // line above, so it carries no length either).
+      const printed = [...r.out, ...r.err].join("\n");
+      for (const key of KEYS) {
+        expect(printed).not.toContain(key);
+        expect(printed).not.toContain(key.slice(0, -4));
+        expect(printed).not.toContain(key.slice(4));
+      }
+      expect(printed).not.toContain(RESOURCE_KEY);
+      expect(printed).not.toContain(SECRET_VALUE);
+    });
+  });
+
+  const INGEST = ["resource", "ingest", "-r", "products", "-k", RESOURCE_KEY, "--doc-id", "d1"];
+  const ACCEPTED = () =>
+    vi.stubGlobal("fetch", (async () => {
+      timeline.push("request");
+      return new Response(JSON.stringify({ status: "accepted", event_id: 7, resource_id: "products" }), {
+        status: 200,
+      });
+    }) as typeof fetch);
+
+  it("leaves stdout byte for byte as it is under another credential", async () => {
+    ACCEPTED();
+    writeCwd({ api_key: CWD_KEY });
+    const fromFile = await run(INGEST);
+
+    fs.rmSync(path.join(project, ".kagura.json"));
+    process.env.KAGURA_API_KEY = ENV_KEY;
+    const fromEnv = await run(INGEST);
+
+    expect(fromFile.code).toBe(0);
+    expect(fromFile.err).toEqual([ACCOUNT_NOTE]);
+    expect(fromEnv.err).toEqual([]);
+    expect(fromFile.out).toEqual(fromEnv.out);
+  });
+
+  it("comes before import's progress stream", async () => {
+    writeCwd({ api_key: CWD_KEY });
+
+    const r = await run([...COMMANDS["resource import"]!(), "--progress", "json"]);
+
+    expect(r.err[0]).toBe(ACCOUNT_NOTE);
+    expect(r.err.filter((line) => line === ACCOUNT_NOTE)).toHaveLength(1);
+    expect(r.err.slice(1).length).toBeGreaterThan(0);
+  });
+
+  it("is not printed by a command that takes no typed value", async () => {
+    writeCwd({ api_key: CWD_KEY });
+
+    const r = await run(["secret", "list"]);
+
+    expect(r.err).not.toContain(ACCOUNT_NOTE);
   });
 });

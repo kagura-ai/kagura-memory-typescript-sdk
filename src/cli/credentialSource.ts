@@ -22,7 +22,7 @@ import { SOURCE_LABEL } from "../auth/types.js";
 import type { KaguraConfig } from "../config.js";
 import { excMessage } from "../errors.js";
 import { pyStrip } from "../pyCompat.js";
-import { noteUnusedConfigUrl, typedSecretRefusal } from "./credentialUrl.js";
+import { noteUnusedConfigUrl, printOnce, typedSecretAccountNotice, typedSecretRefusal } from "./credentialUrl.js";
 import type { FlagSpec } from "./parseArgs.js";
 import { CliError } from "./parse.js";
 import { resolveConfig, type ClientCommandContext } from "./runClientCommand.js";
@@ -90,6 +90,12 @@ export const TYPED_SECRET_MCP_URL: FlagSpec = {
  * a current-directory `.kagura.json` names the server
  * ({@link typedSecretRefusal}).
  *
+ * When the credential that goes ahead is the `api_key` of a
+ * current-directory `.kagura.json`, with or without `mcpUrl`, one line on
+ * stderr says the value goes to that file's account
+ * ({@link typedSecretAccountNotice}), before anything is sent; a refused
+ * call prints only its refusal.
+ *
  * @throws CliError (exit 1) when no credential resolves, or for that refusal.
  */
 export function resolveTypedSecretAuth(
@@ -99,16 +105,19 @@ export function resolveTypedSecretAuth(
   secret: string,
 ): ResolvedAuth {
   // An empty or whitespace-only value is no URL, so the refusal still applies.
+  let auth: ResolvedAuth;
   if (mcpUrl !== undefined && pyStrip(mcpUrl) !== "") {
     try {
-      return ctx.resolveAuth({ apiKey: null, mcpUrl, profile: null, config });
+      auth = ctx.resolveAuth({ apiKey: null, mcpUrl, profile: null, config });
     } catch (e) {
       throw new CliError(excMessage(e));
     }
+  } else {
+    auth = resolveCliAuth(ctx, config);
+    const refusal = typedSecretRefusal(config, auth, secret);
+    if (refusal !== null) throw new CliError(refusal);
   }
-  const auth = resolveCliAuth(ctx, config);
-  const refusal = typedSecretRefusal(config, auth, secret);
-  if (refusal !== null) throw new CliError(refusal);
+  printOnce(ctx, typedSecretAccountNotice(config, auth));
   return auth;
 }
 

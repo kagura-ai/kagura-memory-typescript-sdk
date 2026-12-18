@@ -1,5 +1,11 @@
 # SDK ↔ memory-cloud Compatibility
 
+## 0.29.1
+
+**Min memory-cloud:** 0.75.0 — checked against memory-cloud up to **0.211.0** (parity target: the Python SDK and CLI 0.44.0, checked up to 0.142.0; the new surface follows memory-cloud's own contract at 0.211.0).
+
+A client-side change; nothing changes on the server side and no floor moves. `resource ingest`, `ingest-batch` and `import`, and `secret put`, `rotate` and `grant` say on stderr, in one line before anything is sent, when the account they run under is the `api_key` of a `.kagura.json` in the current directory. See the 0.29.1 entry of the [changelog](../CHANGELOG.md).
+
 ## 0.29.0
 
 **Min memory-cloud:** 0.75.0 — checked against memory-cloud up to **0.211.0** (parity target: the Python SDK and CLI 0.44.0, checked up to 0.142.0; the new surface follows memory-cloud's own contract at 0.211.0).
