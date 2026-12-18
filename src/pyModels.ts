@@ -1341,6 +1341,13 @@ export const REMEMBER_BATCH_RESULT: Model = {
   ],
 };
 
+/** A row's `context_mismatch` (memory-cloud v0.211.0+, #3235): the call's context. */
+const FORGET_CONTEXT_MISMATCH: Model = {
+  name: "ForgetContextMismatch",
+  extra: "allow",
+  fields: [required("call_context_id", "str"), required("call_context_name", nullable("str"))],
+};
+
 const FORGET_ID_RESULT: Model = {
   name: "ForgetIdResult",
   extra: "allow",
@@ -1353,6 +1360,12 @@ const FORGET_ID_RESULT: Model = {
     // memory-cloud v0.209.0 (#3224): a deleted row's context.
     whenSent("context_id", nullable("str")),
     whenSent("context_name", nullable("str")),
+    // memory-cloud v0.211.0 (#3235): the call's context, on a deleted row
+    // from another one. Fail-open (`null` for a value the model refuses):
+    // the delete has already committed, the field is informational, and
+    // the Python SDK's model does not declare it, so a drifted value must
+    // never fail the reply.
+    whenSent("context_mismatch", { orNone: FORGET_CONTEXT_MISMATCH }),
   ],
 };
 

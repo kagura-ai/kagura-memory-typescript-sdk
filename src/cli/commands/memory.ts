@@ -55,7 +55,7 @@ import {
 } from "../parse.js";
 import type { FlagSpec, ParsedArgs } from "../parseArgs.js";
 import { runClientCommand } from "../runClientCommand.js";
-import { runForgetByIds } from "./session.js";
+import { forgetMismatchNote, runForgetByIds } from "./session.js";
 
 const CONTEXT_ID: FlagSpec = {
   name: "context-id",
@@ -712,13 +712,18 @@ const forget: Command = {
       // ClickException, not UsageError: exit 1, matching Python.
       throw new CliError("Either --memory-id or --query is required (or --ids)");
     }
-    return runClientCommand(deps, args.values["context-id"], (client, contextId) =>
-      client.forget({
-        contextId,
-        ...(memoryId !== undefined ? { memoryId } : {}),
-        ...(query !== undefined ? { query } : {}),
-        k: k ?? 10,
-      }),
+    return runClientCommand(
+      deps,
+      args.values["context-id"],
+      (client, contextId) =>
+        client.forget({
+          contextId,
+          ...(memoryId !== undefined ? { memoryId } : {}),
+          ...(query !== undefined ? { query } : {}),
+          k: k ?? 10,
+        }),
+      // memory-cloud v0.211.0+: a memory deleted from another context.
+      { footer: forgetMismatchNote },
     );
   },
 };

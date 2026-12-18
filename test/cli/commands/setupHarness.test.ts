@@ -659,6 +659,21 @@ describe("setup codex", () => {
       expect(notes(h)).not.toContain(HOOKS_NOTE);
     });
 
+    // The lane is stripped before it is read, as the server's
+    // select_guardrail_context and Python's normalize_guardrails strip it:
+    // a padded value still names its context, which gets the digest.
+    it.each(["%20", "%09"])("promises the digest for a guardrails value in --mcp-url padded with %s", async (pad) => {
+      const h = harness(codex);
+      await runCli(setup("codex", "--mcp-url", `${MCP_URL}?guardrails=${pad}${CONTEXT}`), h.deps);
+      expect(notes(h).join("\n")).toContain(`kagura-memory guardrails digest ${CONTEXT} --target instructions`);
+    });
+
+    it("promises the digest for a guardrails value in --mcp-url spelled another way", async () => {
+      const h = harness(codex);
+      await runCli(setup("codex", "--mcp-url", `${MCP_URL}?guardrails=${CONTEXT.toUpperCase()}`), h.deps);
+      expect(notes(h).join("\n")).toContain(`kagura-memory guardrails digest ${CONTEXT} --target instructions`);
+    });
+
     it("keeps one in KAGURA_MCP_URL too, which --mcp-url defaults to", async () => {
       hooksOn();
       process.env.KAGURA_MCP_URL = `${MCP_URL}?guardrails=${CONTEXT}`;

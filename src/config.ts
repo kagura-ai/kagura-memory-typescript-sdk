@@ -74,6 +74,9 @@ const ENV_FALLBACKS = new WeakSet<KaguraConfig>();
 /** The file each config {@link loadConfig} read came from, for {@link configFileLabel}. */
 const FILE_LABELS = new WeakMap<KaguraConfig, string>();
 
+/** The configs {@link loadConfig} read from the current directory, for {@link isCurrentDirectoryConfig}. */
+const CURRENT_DIRECTORY = new WeakSet<KaguraConfig>();
+
 /**
  * True for a config {@link loadConfig} built from the environment because
  * no `.kagura.json` exists: its `api_key` is `KAGURA_API_KEY` and its
@@ -102,6 +105,33 @@ export function configFileLabel(config: KaguraConfig): string | null {
 }
 
 /**
+ * True for a config {@link loadConfig} read from `./.kagura.json` in the
+ * current directory, when that directory is not the home directory: a
+ * file the user may not have written (a cloned repository). False for
+ * `~/.kagura.json`, for the environment fallback, and for a config that
+ * did not come from {@link loadConfig}.
+ *
+ * @internal Shared with the CLI; not part of the package's API.
+ */
+export function isCurrentDirectoryConfig(config: KaguraConfig): boolean {
+  return CURRENT_DIRECTORY.has(config);
+}
+
+/**
+ * `dir` with its links resolved, or as given when it cannot be; case-folded
+ * on Windows and macOS, whose default file systems ignore case.
+ */
+function realDir(dir: string): string {
+  let real: string;
+  try {
+    real = fs.realpathSync(dir);
+  } catch {
+    real = path.resolve(dir);
+  }
+  return process.platform === "win32" || process.platform === "darwin" ? real.toLowerCase() : real;
+}
+
+/**
  * Load configuration from `.kagura.json` or environment variables.
  *
  * Search order:
@@ -122,6 +152,8 @@ export function loadConfig(options: LoadConfigOptions = {}): KaguraConfig {
   if (fs.existsSync(localConfig)) {
     const config = readConfigFile(localConfig, ".kagura.json");
     FILE_LABELS.set(config, "./.kagura.json");
+    // Run from the home directory, this is the user's own ~/.kagura.json.
+    if (realDir(cwd) !== realDir(home)) CURRENT_DIRECTORY.add(config);
     return config;
   }
 

@@ -68,7 +68,7 @@ export interface ClientCommandContext {
    */
   makeFilesClient: (auth?: ResolvedAuth, workspaceIdHint?: string | null) => FilesClient;
   makeResourceClient: (auth?: ResolvedAuth) => ResourceClient;
-  makeSecretClient: () => SecretClient;
+  makeSecretClient: (auth?: ResolvedAuth) => SecretClient;
   makeMemoryClient: (auth?: ResolvedAuth) => MemoryClient;
   makeWorkspaceClient: (auth?: ResolvedAuth, workspaceIdHint?: string | null) => WorkspaceClient;
   /**

@@ -6,6 +6,84 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+Follows memory-cloud v0.211.0 (checked against it).
+
+### Added
+
+- `ForgetContextMismatch`, on `ForgetIdResult.context_mismatch` and on the
+  new `ForgetResult` (the single form of `forget`, still returned
+  unchecked): from memory-cloud v0.211.0 a `forget` by id that deleted a
+  memory from another context than the call's names the call's context
+  (`call_context_id`, `call_context_name`). The single form carries it
+  next to `context_name`; a `memoryIds` reply on each such deleted row,
+  never on a skipped row or at the top level. A row's is read
+  fail-open, since the delete has already committed: a value of another
+  shape never fails the reply (it is returned as sent, and the CLI prints
+  it as `null`); keys a newer server adds are kept. `kagura-memory
+  forget` prints the reply as before and adds one note on stderr when a
+  memory was deleted from another context. `ForgetOptions.contextId` and
+  `ForgetByIdsOptions.contextId` say that the context does not filter a
+  delete by id.
+- `UpdateMemoryResult` types the `context_*` fields (`ContextEcho`).
+
+### Changed
+
+- From memory-cloud v0.211.0 an in-place `updateMemory` (`memoryId`)
+  answers with the edited memory's own context in `context_id`,
+  `context_name`, `context_display_name`, `context_is_private` and
+  `context_is_locked`, which can differ from `contextId`; `context_id`
+  alone, with the rest `null`, when the server could not read the
+  context's name after the edit. An `externalId` upsert names the call's
+  context. The reply is returned as sent, as before; the docs of
+  `updateMemory`, `UpdateMemoryResult` and `ContextEcho` no longer say
+  that `context_*` is always the context the call ran in.
+- The docs of `RecallAlsoCurrent`, `RecallResult.folded` and
+  `SupersedeCandidate.target_superseded_by`, and the README, carry the
+  memory-cloud v0.211.0 recall guide: `also_current` leaves out an id the
+  row already names in `supersede_candidate`, `target_superseded_by`,
+  `contradicts` or `folded`; a folded version is not superseded until
+  retired; equal scores do not say which row is current; a row with
+  `target_superseded_by` is compared by date with the row it names.
+
+- `resource ingest`, `resource ingest-batch`, `resource import`,
+  `secret put`, `secret rotate` and `secret grant` take `--mcp-url`, the
+  server to send the typed value to: the `-k` resource key, the secret's
+  value read from stdin or `--from-file`, or the secret `grant` decrypts
+  and re-encrypts to the recipients the server lists. With it, the
+  account credential the chain resolves goes there too. A blank or
+  whitespace-only `--mcp-url` counts as none. Without it, when that credential is the `api_key` of a
+  `.kagura.json` in the current directory (not the home directory) whose
+  `mcp_url` would be the server (and is not the default one), the command
+  stops with exit 1 before sending anything; the message names the file,
+  shows its URL once (as the 0.28.1 notices do) and says to pass
+  `--mcp-url` with that server's URL. Behaviour change: such a command
+  that used to send the value to the current directory's `mcp_url` now
+  needs `--mcp-url`. A `~/.kagura.json`, `KAGURA_API_KEY` (with
+  `KAGURA_MCP_URL`), an OAuth profile and the default URL are unchanged.
+  Checked and unchanged, since none sends a value typed for the call to a
+  server a current-directory file chooses: `secret get`, `secret exec`
+  and `secret keygen` (decrypt locally, or send only a public key), `files
+  upload`, `workspace invite create` and `auth create-key` (no typed
+  secret), `auth login --invite` (`--server`, else `KAGURA_MCP_URL`, else
+  the default), and `setup claude --api-key` and the harness setups'
+  `--api-key-env` (`--mcp-url`, else `KAGURA_MCP_URL` or the default since
+  0.28.1).
+
+### Fixed
+
+- An id padded with whitespace is refused before any request, as the
+  Python SDK refuses it: `forget({ memoryIds })` and `restoreMemory` read
+  each id as Python's `uuid.UUID` does, which does not trim, and still
+  send the ids as given; `AgentsClient.bootstrap` refuses a padded
+  `agentId` and still puts the canonical form in the path. They used to
+  trim before checking, so a padded id passed the local check, and
+  `forget` and `restoreMemory` sent it padded. These calls now accept
+  exactly the spellings Python's `uuid.UUID` accepts: an upper-case
+  `URN:UUID:` prefix, which the old check read, is refused, and a few it
+  refused (a bare `uuid:` or `urn:` prefix, a single brace, `_` between
+  digits) are accepted and, for `forget` and `restoreMemory`, sent as
+  given.
+
 ## [0.28.1] - 2026-12-18
 
 ### Fixed

@@ -23,12 +23,19 @@
  * When the file's `mcp_url` is passed over and differs from the URL used,
  * the CLI says so once on stderr ({@link noteUnusedConfigUrl}), never
  * printing the key; stdout stays parseable.
+ *
+ * A secret the user types or pipes in for one call (`resource ingest -k`,
+ * a `secret put` value) rides on the account credential's request, so it
+ * goes where that credential goes. When that credential is the `api_key`
+ * of a `.kagura.json` in the current directory, that file would also
+ * choose where the typed secret goes; such a command stops before sending
+ * unless `--mcp-url` names the server ({@link typedSecretRefusal}).
  */
 
 import { DEFAULT_MCP_URL, configCredential } from "../auth/resolve.js";
 import type { ResolvedAuth } from "../auth/types.js";
 import type { KaguraClientOptions } from "../client.js";
-import { configFileLabel, type KaguraConfig } from "../config.js";
+import { configFileLabel, isCurrentDirectoryConfig, type KaguraConfig } from "../config.js";
 import { showUrl } from "./shownUrl.js";
 
 /**
@@ -250,4 +257,37 @@ export function printOnce(
   if (seen.has(notice)) return;
   seen.add(notice);
   deps.writeError(notice);
+}
+
+/**
+ * The refusal for a command about to send `secret`, a value the user typed
+ * or piped in for this call, to a server only a current-directory
+ * `.kagura.json` names, or `null` when it may go.
+ *
+ * Refused when the credential that carries it is the `api_key` of a
+ * `.kagura.json` read from the current directory (not the home directory,
+ * see {@link isCurrentDirectoryConfig}) and that file's `mcp_url` would be
+ * the server, unless it is the default one. A home-directory file,
+ * `KAGURA_API_KEY` (with `KAGURA_MCP_URL`), an OAuth profile and the
+ * default URL are unchanged; so is any call given `--mcp-url`, which the
+ * caller checks before asking. The file's URL is shown once, by
+ * {@link showUrl}, and never inside the remedy.
+ *
+ * @param secret What is held back, as the message names it
+ *   (`the resource key (-k)`).
+ */
+export function typedSecretRefusal(
+  config: KaguraConfig,
+  auth: ResolvedAuth,
+  secret: string,
+): string | null {
+  if (auth.kind !== "static" || auth.source !== "config" || !isCurrentDirectoryConfig(config)) return null;
+  const own = configCredential(config);
+  if (own === null || own.mcpUrl === null || sameUrl(own.mcpUrl, DEFAULT_MCP_URL)) return null;
+  const label = configFileLabel(config) ?? ".kagura.json";
+  return (
+    `${secret} was not sent: the server it would go to, ${showUrl(own.mcpUrl)}, comes from the mcp_url in ` +
+    `${label} in the current directory, and a value typed for this command goes only to a server you name. ` +
+    "To send it there, pass --mcp-url with that server's URL."
+  );
 }

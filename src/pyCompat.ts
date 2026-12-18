@@ -52,8 +52,8 @@ const PY_HEX_INT_RE = new RegExp(
  * Step for step what CPython does: drop every `urn:` then every `uuid:`,
  * strip braces from both ends, drop every `-`, require exactly 32
  * characters, parse the rest as hex. So `{UUID}`, `urn:uuid:UUID` and the
- * dashless form pass, and a UUID padded with whitespace does not: unlike
- * the SDK's `parseUuid`, nothing is trimmed first.
+ * dashless form pass, and a UUID padded with whitespace does not: nothing
+ * is trimmed first. Every id the SDK checks locally is read this way.
  */
 function pythonUuid(value: string): string | null {
   let hex = value.split("urn:").join("").split("uuid:").join("");

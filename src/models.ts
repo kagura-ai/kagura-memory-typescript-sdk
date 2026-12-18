@@ -1673,7 +1673,9 @@ export interface SupersedeCandidate {
    * it (memory-cloud v0.207.0+, #3210): accepting would make this memory a
    * second current version, so the accept is refused (`target_superseded`).
    * Compare the two, then link them with `createEdge` or dismiss the
-   * suggestion. Absent otherwise.
+   * suggestion. Absent otherwise. The row is compared by date with the
+   * memory this names, not with the candidate; it can be the older or the
+   * newer of the two (memory-cloud v0.211.0 guide, #3234).
    */
   target_superseded_by?: string;
   /**
@@ -1836,7 +1838,11 @@ export interface RecallResult {
   /**
    * Judge-verified older versions of the same fact, folded under this, the
    * newest, row (v0.114.0+, #2123). `includeSuperseded: true` turns
-   * folding off.
+   * folding off. Folding writes no link: a folded version is not
+   * superseded, and a recall that does not match this row returns it as a
+   * row of its own. Accepting this row's `supersede_candidate` retires the
+   * version it names; a `supersedes` edge from this row retires any one
+   * (memory-cloud v0.211.0 guide, #3234).
    */
   folded?: { count: number; memory_ids: string[] };
   /**
@@ -1861,6 +1867,11 @@ export interface RecallResult {
  * the stale one (`createEdge`, undone by `deleteEdge`), or, when both are
  * right, a `related_to` edge between them, which ends the mark. Keys a
  * newer server adds pass through.
+ *
+ * An id the row already names in `supersede_candidate`,
+ * `target_superseded_by`, `contradicts` or `folded` is not repeated here,
+ * so a row without `also_current` can still have another current version:
+ * read those fields too (memory-cloud v0.211.0 guide, #3234).
  */
 export interface RecallAlsoCurrent {
   memory_ids: string[];
@@ -2065,8 +2076,18 @@ export interface RememberResult {
  * The reply of `updateMemory` as the server sent it, unchecked, as the
  * Python SDK returns its dict — so every key is typed optional: an empty
  * tool result comes back as `{}`. Keys a newer server adds pass through.
+ *
+ * Its `context_*` fields ({@link ContextEcho}): for an in-place edit
+ * (`memoryId`) from memory-cloud v0.211.0 (#3237) they name the edited
+ * memory's own context, which can differ from the `contextId` of the
+ * call, since the memory is edited where it is; when that context's name
+ * cannot be read after the edit committed, `context_id` is still that
+ * context and `context_name`, `context_display_name`, `context_is_private`
+ * and `context_is_locked` are `null`. An older server named the call's
+ * context. An upsert (`externalId`) writes into the call's context and
+ * names it.
  */
-export interface UpdateMemoryResult {
+export interface UpdateMemoryResult extends ContextEcho {
   /** memory-cloud always sends it. */
   status?: string;
   memory_id?: string;
@@ -3106,7 +3127,11 @@ export interface ServiceNotices {
 /**
  * The `context_*` fields a context-scoped MCP reply echoes: the context the
  * call ran in, useful when it came from the MCP URL's `?context=` default.
- * Absent when the server did not send them.
+ * A reply about one memory found by its id names that memory's own context
+ * instead, which can differ from the call's: `forget` by id
+ * (memory-cloud v0.209.0+), `restore_memory`, and `update_memory` by
+ * `memoryId` (v0.211.0+; see {@link UpdateMemoryResult}). Absent when the
+ * server did not send them.
  */
 export interface ContextEcho {
   context_id?: string | null;
@@ -3442,6 +3467,46 @@ export interface RememberBatchResult extends ContextEcho {
 }
 
 /**
+ * `context_mismatch` on a `forget` by id (memory-cloud v0.211.0+, #3235):
+ * the call's context, passed or filled in from the connection's default,
+ * when the deleted memory was in another one. A by-id `forget` deletes the
+ * memory wherever it is; `contextId` does not filter it. Informational:
+ * nothing is refused because of it. `call_context_name` is that context's
+ * name as the server read it.
+ */
+export interface ForgetContextMismatch {
+  call_context_id: string;
+  call_context_name: string | null;
+  [key: string]: unknown;
+}
+
+/**
+ * The reply of `forget({ memoryId })` or `forget({ query })`, as the server
+ * sent it, unchecked, as the Python SDK returns its dict — so every key is
+ * typed optional. Keys a newer server adds pass through.
+ *
+ * `context_id` / `context_name` name the context the deleted memory lived
+ * in (memory-cloud v0.209.0+, #3224; `context_name` is `null` when its
+ * lookup failed), the call's context when nothing was deleted or for a
+ * `query`. With `memoryId`, from v0.211.0 (#3235), `context_mismatch` names
+ * the call's context when the deleted memory's differs; it is absent
+ * otherwise, and never sent for a `query`.
+ */
+export interface ForgetResult {
+  status?: string;
+  deleted_count?: number;
+  memory_ids?: string[];
+  context_id?: string | null;
+  context_name?: string | null;
+  /** The call's context, when the deleted memory was in another (v0.211.0+). */
+  context_mismatch?: ForgetContextMismatch;
+  /** How to bring a deleted memory back (v0.208.0+); absent when nothing was deleted. */
+  help?: string | null;
+  session_id?: string | null;
+  [key: string]: unknown;
+}
+
+/**
  * One `forget({ memoryIds })` row, in request order.
  *
  * `status` is `deleted`, `skipped` (not found, not the caller's to delete,
@@ -3451,7 +3516,9 @@ export interface RememberBatchResult extends ContextEcho {
  * v0.118.0+, #2191): resend it. `correlation_id` comes with a server
  * failure. From memory-cloud v0.209.0 (#3224) a `deleted` row carries
  * `context_id` / `context_name`, the context the memory lived in; other
- * rows have neither.
+ * rows have neither. From v0.211.0 (#3235) a `deleted` row whose context
+ * is not the call's also carries `context_mismatch`, naming the call's;
+ * a `skipped` or `error` row never does.
  */
 export interface ForgetIdResult {
   memory_id: string;
@@ -3463,6 +3530,13 @@ export interface ForgetIdResult {
   context_id?: string | null;
   /** That context's name (v0.209.0+); absent on other rows. */
   context_name?: string | null;
+  /**
+   * The call's context, on a deleted row from another context (v0.211.0+).
+   * Read fail-open: a value that is not this shape never fails the reply
+   * (the delete has committed); it is returned as sent, and the CLI prints
+   * it as `null`.
+   */
+  context_mismatch?: ForgetContextMismatch | null;
   [key: string]: unknown;
 }
 
@@ -3477,7 +3551,8 @@ export interface ForgetIdResult {
  * v0.209.0 (#3224) the context the deleted memories lived in, and `null`
  * when they lived in several (read each row's own pair then); with nothing
  * deleted, the call's context. `help` (v0.208.0+, #3216) names
- * `restore_memory` when something was deleted.
+ * `restore_memory` when something was deleted. `context_mismatch`
+ * (v0.211.0+) is on the rows only, never at the top level.
  */
 export interface ForgetBatchResult extends ContextEcho {
   /** @default "success" */
@@ -3518,7 +3593,7 @@ export interface RestoreMemoryResult extends ContextEcho {
   memory_id: string;
   version: number;
   embedding_status: string;
-  /** Always `false` on memory-cloud 0.208.0 – 0.210.0. @default false */
+  /** Always `false` on memory-cloud 0.208.0 – 0.211.0. @default false */
   edges_restored?: boolean;
   note: string;
   help?: string | null;

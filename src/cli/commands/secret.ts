@@ -28,12 +28,14 @@
 import * as fs from "node:fs";
 
 import { decrypt, fingerprint, generateKeypair, recipientFromIdentity } from "../../secrets/crypto.js";
+import type { ResolvedAuth } from "../../auth/types.js";
 import type { PubkeyResponse } from "../../models.js";
 import { requireArg, rejectExtraArgs, type Command, type CommandDeps, type CommandGroup } from "../command.js";
 import { formatJson } from "../output.js";
 import { CliError, CliUsageError, parseIntOption } from "../parse.js";
 import type { FlagSpec, ParsedArgs } from "../parseArgs.js";
-import { runAndPrint } from "../runClientCommand.js";
+import { resolveTypedSecretAuth, TYPED_SECRET_MCP_URL } from "../credentialSource.js";
+import { resolveConfig, runAndPrint } from "../runClientCommand.js";
 
 const PROFILE: FlagSpec = {
   name: "profile",
@@ -48,6 +50,15 @@ const TO_MULTI: FlagSpec = {
   help: "Recipient pubkey id (repeatable). Default: yourself.",
 };
 const TO_ONE: FlagSpec = { name: "to", type: "value", metavar: "PUBKEY_ID", required: true };
+/**
+ * Where a command that encrypts a value to recipients the server lists
+ * sends it: the account credential's server unless given. Not in the
+ * Python CLI.
+ */
+const MCP_URL: FlagSpec = {
+  ...TYPED_SECRET_MCP_URL,
+  help: "MCP URL of the server to store the secret on (default: the credential's own URL)",
+};
 const FROM_FILE: FlagSpec = {
   name: "from-file",
   type: "value",
@@ -220,15 +231,16 @@ const keygen: Command = {
 const put: Command = {
   summary: "Store a secret.",
   args: "NAME",
-  spec: { flags: [TO_MULTI, FROM_FILE, PROFILE] },
+  spec: { flags: [TO_MULTI, FROM_FILE, PROFILE, MCP_URL] },
   run: async (deps, args) => {
     const name = requireArg(args, 0, "NAME");
     rejectExtraArgs(args, 1);
     const value = readSecretValue(deps, args.values["from-file"]);
     const toIds = args.many.to ?? [];
+    const auth = typedSecretAuth(deps, args, "the secret's value");
 
     return runAndPrint(deps, async () => {
-      const client = makeSecretClient(deps);
+      const client = makeSecretClient(deps, auth);
       const all = await client.listPubkeys();
       const recipients = await selectRecipients(all, toIds);
       return client.putSecretForRecipients({ name, plaintext: value, recipients });
@@ -287,15 +299,19 @@ const get: Command = {
 const grant: Command = {
   summary: "Grant a recipient access (re-encrypts the secret to them).",
   args: "NAME",
-  spec: { flags: [{ ...TO_ONE, help: "Pubkey id to grant" }, PROFILE] },
+  spec: { flags: [{ ...TO_ONE, help: "Pubkey id to grant" }, PROFILE, MCP_URL] },
   run: async (deps, args) => {
     const name = requireArg(args, 0, "NAME");
     rejectExtraArgs(args, 1);
     const to = requireValue(args, TO_ONE);
     const identity = readIdentity();
+    // The value is decrypted here with your key and re-encrypted to the
+    // recipients the server lists: the server it comes from and goes back
+    // to is checked as a typed value's is.
+    const auth = typedSecretAuth(deps, args, "the secret");
 
     return runAndPrint(deps, async () => {
-      const client = makeSecretClient(deps);
+      const client = makeSecretClient(deps, auth);
       // Only a current recipient can decrypt, which is what makes this a
       // grant rather than a server-side re-key.
       const fetched = await client.fetchSecret(name);
@@ -315,14 +331,15 @@ const grant: Command = {
 const rotate: Command = {
   summary: "Rotate a secret: encrypt a NEW value to the remaining recipients.",
   args: "NAME",
-  spec: { flags: [FROM_FILE, PROFILE] },
+  spec: { flags: [FROM_FILE, PROFILE, MCP_URL] },
   run: async (deps, args) => {
     const name = requireArg(args, 0, "NAME");
     rejectExtraArgs(args, 1);
     const value = readSecretValue(deps, args.values["from-file"]);
+    const auth = typedSecretAuth(deps, args, "the secret's new value");
 
     return runAndPrint(deps, async () => {
-      const client = makeSecretClient(deps);
+      const client = makeSecretClient(deps, auth);
       // Rotation needs the current recipient *set*, not the current value,
       // so it never decrypts — which is why Python's --profile is unused
       // here. The set comes from the stored snapshot of fingerprints.
@@ -390,8 +407,17 @@ function requireValue(args: ParsedArgs, flag: FlagSpec): string {
   return value;
 }
 
-function makeSecretClient(deps: CommandDeps) {
-  return deps.makeSecretClient();
+function makeSecretClient(deps: CommandDeps, auth?: ResolvedAuth) {
+  return deps.makeSecretClient(auth);
+}
+
+/**
+ * The credential a command that sends `secret` (read from stdin or a file,
+ * or decrypted here) runs on: see {@link resolveTypedSecretAuth}.
+ */
+function typedSecretAuth(deps: CommandDeps, args: ParsedArgs, secret: string): ResolvedAuth {
+  const { config } = resolveConfig(deps, undefined, false);
+  return resolveTypedSecretAuth(deps, config, args.values["mcp-url"], secret);
 }
 
 /** Read the secret value from `--from-file` or stdin, never from argv. */

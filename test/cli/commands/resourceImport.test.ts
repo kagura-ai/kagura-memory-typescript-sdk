@@ -574,9 +574,17 @@ describe("resource import: -v and --progress", () => {
 });
 
 describe("resource import --help", () => {
-  it("lists Python's options, help texts and examples, -v and --progress last", async () => {
+  it("lists Python's options, help texts and examples, -v and --progress next to last", async () => {
     const h = harness();
     expect(await runCli(["resource","import","--help"], h.deps)).toBe(0);
-    expect(h.out.join("\n")).toBe(pythonHelp("resource import"));
+    // Python's page, plus this CLI's --mcp-url before --help.
+    const python = pythonHelp("resource import").split("\n");
+    const help = python.findIndex((line) => line.startsWith("  --help"));
+    expect(h.out.join("\n").split("\n")).toEqual([
+      ...python.slice(0, help),
+      "  --mcp-url URL                   MCP URL of the server to send the resource key",
+      "                                  to (default: the credential's own URL)",
+      ...python.slice(help),
+    ]);
   });
 });

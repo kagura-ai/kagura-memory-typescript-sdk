@@ -106,6 +106,8 @@ function harness(resourceFetch?: typeof globalThis.fetch): Harness {
     refresh: (() => {}) as unknown as CliDeps["refresh"],
     // FilesClient requires a UUID workspace id, so the fallback must be one.
     loadConfig: () => ({ api_key: "k", context_id: CONTEXT_UUID }),
+    // The credential the typed-value commands resolve before they send.
+    resolveAuth: () => ({ kind: "static", apiKey: "k", mcpUrl: "https://api.test/mcp", source: "config" }),
     makeClient: (() => {
       throw new Error("MCP client not expected here");
     }) as unknown as CliDeps["makeClient"],
