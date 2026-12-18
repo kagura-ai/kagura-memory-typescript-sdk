@@ -1,5 +1,11 @@
 # SDK ↔ memory-cloud Compatibility
 
+## 0.28.1
+
+**Min memory-cloud:** 0.75.0 — checked against memory-cloud up to **0.210.0** (parity target: the Python SDK and CLI 0.44.0, checked up to 0.142.0; the new surface follows memory-cloud's own contract at 0.210.0; [#184](https://github.com/kagura-ai/kagura-memory-typescript-sdk/pull/184)).
+
+A client-side fix; nothing changes on the server side and no floor moves. Each credential is sent only to a URL from its own source: `KAGURA_API_KEY` to `--mcp-url`, else `KAGURA_MCP_URL`, else the default; an OAuth profile to its stored URL; a `.kagura.json` `api_key` to that same file's `mcp_url`. A `.kagura.json` `mcp_url` is not used for a credential that did not come from that file. See the 0.28.1 entry of the [changelog](../CHANGELOG.md).
+
 ## 0.28.0
 
 **Min memory-cloud:** 0.75.0 — checked against memory-cloud up to **0.210.0** (parity target: the Python SDK and CLI 0.44.0, checked up to 0.142.0; the new surface follows memory-cloud's own contract at 0.210.0; [#181](https://github.com/kagura-ai/kagura-memory-typescript-sdk/issues/181)).
