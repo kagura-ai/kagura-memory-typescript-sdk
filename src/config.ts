@@ -117,13 +117,18 @@ export function isCurrentDirectoryConfig(config: KaguraConfig): boolean {
   return CURRENT_DIRECTORY.has(config);
 }
 
-/** `dir` with its links resolved, or as given when it cannot be. */
+/**
+ * `dir` with its links resolved, or as given when it cannot be; case-folded
+ * on Windows and macOS, whose default file systems ignore case.
+ */
 function realDir(dir: string): string {
+  let real: string;
   try {
-    return fs.realpathSync(dir);
+    real = fs.realpathSync(dir);
   } catch {
-    return path.resolve(dir);
+    real = path.resolve(dir);
   }
+  return process.platform === "win32" || process.platform === "darwin" ? real.toLowerCase() : real;
 }
 
 /**

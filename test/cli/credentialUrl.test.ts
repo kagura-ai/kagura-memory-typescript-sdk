@@ -152,6 +152,22 @@ describe("typedSecretRefusal", () => {
     expect(isCurrentDirectoryConfig(loadConfig({ cwd: os.tmpdir(), home: os.tmpdir(), env: {} }))).toBe(false);
   });
 
+  it.each(["win32", "darwin"])("reads home with another case as home on %s", (platform) => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "kagura-typed-case-"));
+    const cwd = path.join(root, "Home");
+    fs.mkdirSync(cwd);
+    fs.writeFileSync(path.join(cwd, ".kagura.json"), JSON.stringify({ api_key: "k" }));
+    const real = process.platform;
+    Object.defineProperty(process, "platform", { value: platform });
+    try {
+      // `home` differs from the working directory only in case.
+      expect(isCurrentDirectoryConfig(loadConfig({ cwd, home: path.join(root, "home"), env: {} }))).toBe(false);
+    } finally {
+      Object.defineProperty(process, "platform", { value: real });
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("refuses the cwd file's own key with that file's mcp_url, naming the file and its URL once", () => {
     const message = typedSecretRefusal(read("cwd", { api_key: "k", mcp_url: FILE }), fileAuth, "the resource key (-k)");
     expect(message).toBe(

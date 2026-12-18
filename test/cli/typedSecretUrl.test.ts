@@ -457,13 +457,13 @@ describe("resource ingest end to end", () => {
     ]);
   });
 
-  it("reads an empty --mcp-url as none", async () => {
+  it.each(["--mcp-url=", "--mcp-url= ", "--mcp-url=\t \n"])("reads %j as no --mcp-url", async (flag) => {
     fs.writeFileSync(
       path.join(project, ".kagura.json"),
       JSON.stringify({ api_key: CWD_KEY, mcp_url: CWD_URL }),
     );
 
-    const r = await run([...ARGV, "--mcp-url="]);
+    const r = await run([...ARGV, flag]);
 
     expect(r.code).toBe(1);
     expect(requests).toEqual([]);

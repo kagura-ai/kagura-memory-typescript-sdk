@@ -84,9 +84,8 @@ export const TYPED_SECRET_MCP_URL: FlagSpec = {
  * The credential for a command that sends `secret`, a value the user typed
  * or piped in for this call, along with it.
  *
- * With `mcpUrl` (the command's `--mcp-url`, not blank) the chain's
- * credential goes there, whichever source won, as `--mcp-url` does on
- * every command. Without it, each credential keeps its own URL
+ * With `mcpUrl` (the command's `--mcp-url`, not blank after stripping)
+ * the chain's credential goes there, whichever source won. Without it, each credential keeps its own URL
  * ({@link resolveCliAuth}), and the command stops before sending when only
  * a current-directory `.kagura.json` names the server
  * ({@link typedSecretRefusal}).
@@ -99,8 +98,8 @@ export function resolveTypedSecretAuth(
   mcpUrl: string | undefined,
   secret: string,
 ): ResolvedAuth {
-  // `||`, as `setup claude` reads its --mcp-url: an empty value is no URL.
-  if (mcpUrl) {
+  // An empty or whitespace-only value is no URL, so the refusal still applies.
+  if (mcpUrl !== undefined && pyStrip(mcpUrl) !== "") {
     try {
       return ctx.resolveAuth({ apiKey: null, mcpUrl, profile: null, config });
     } catch (e) {
