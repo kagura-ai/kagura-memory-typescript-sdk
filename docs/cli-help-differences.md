@@ -43,9 +43,10 @@ The audit test also checks that no registered command escapes this comparison.
 | `recall` | Usage/description wording; option text, metavar, default wording, or switch grouping: `--order [relevance\|date]` (memory-cloud#3004), `--semantic-weight FLOAT RANGE` / `--bm25-weight FLOAT RANGE` (memory-cloud#3149), `--verbosity [compact\|minimal\|full]` and `--max-chars INTEGER RANGE` `[2000<=x<=100000]` (memory-cloud#3155), `-k INTEGER`, `--rerank`, `--no-rerank`, `--rerank / --no-rerank`. |
 | `remember` | option text, metavar, default wording, or switch grouping: `-t, --type TEXT`, `-i, --importance FLOAT`. |
 | `resource events` | Usage/description wording; option text, metavar, default wording, or switch grouping: `-l, --limit INTEGER RANGE`, `--op [upsert\|delete]`, `-V, --version INTEGER`, `--since TEXT`. |
+| `resource import` | option text: `--mcp-url URL` added (where the typed `-k` key is sent). |
 | `resource indexer-status` | Usage/description wording. |
-| `resource ingest` | option text, metavar, default wording, or switch grouping: `-k, --api-key TEXT`, `--op [upsert\|delete]`, `-V, --version INTEGER`, `-p, --payload TEXT`. |
-| `resource ingest-batch` | Usage/description wording; option text, metavar, default wording, or switch grouping: `-k, --api-key TEXT`, `-f, --file FILENAME`. |
+| `resource ingest` | option text, metavar, default wording, or switch grouping: `-k, --api-key TEXT`, `--op [upsert\|delete]`, `-V, --version INTEGER`, `-p, --payload TEXT`; `--mcp-url URL` added (where the typed value is sent). |
+| `resource ingest-batch` | Usage/description wording; option text, metavar, default wording, or switch grouping: `-k, --api-key TEXT`, `-f, --file FILENAME`; `--mcp-url URL` added (where the typed value is sent). |
 | `resource setup` | option text, metavar, default wording, or switch grouping: `-s, --summary TEXT`, `-q, --quota INTEGER RANGE`. |
 | `resource tokens` | subcommand list or summaries. |
 | `resource tokens create` | Usage/description wording; option text, metavar, default wording, or switch grouping: `-r, --resource-id TEXT`, `-d, --description TEXT`, `-q, --quota INTEGER RANGE`, `-q, --quota INTEGER`. |
@@ -56,12 +57,12 @@ The audit test also checks that no registered command escapes this comparison.
 | `secret` | Usage/description wording; subcommand list or summaries. |
 | `secret delete` | Usage/description wording; option text, metavar, default wording, or switch grouping: `-y, --yes`. |
 | `secret get` | option text, metavar, default wording, or switch grouping: `-o, --output FILE`, `--reveal`, `--version INTEGER`, `--profile TEXT`. |
-| `secret grant` | Usage/description wording; option text, metavar, default wording, or switch grouping: `--to PUBKEY_ID`, `--profile TEXT`, `--to TEXT`. |
+| `secret grant` | Usage/description wording; option text, metavar, default wording, or switch grouping: `--to PUBKEY_ID`, `--profile TEXT`, `--to TEXT`; `--mcp-url URL` added (where the typed value is sent). |
 | `secret keygen` | Usage/description wording; option text, metavar, default wording, or switch grouping: `--profile TEXT`, `--label TEXT`, `--no-register`, `--reveal`. |
 | `secret pubkeys` | option text, metavar, default wording, or switch grouping: `--mine`. |
-| `secret put` | Usage/description wording; option text, metavar, default wording, or switch grouping: `--to PUBKEY_ID`, `--from-file PATH`, `--profile TEXT`, `--to TEXT`, `--from-file FILE`. |
+| `secret put` | Usage/description wording; option text, metavar, default wording, or switch grouping: `--to PUBKEY_ID`, `--from-file PATH`, `--profile TEXT`, `--to TEXT`, `--from-file FILE`; `--mcp-url URL` added (where the typed value is sent). |
 | `secret revoke` | Usage/description wording; option text, metavar, default wording, or switch grouping: `--to PUBKEY_ID`, `--to TEXT`. |
-| `secret rotate` | option text, metavar, default wording, or switch grouping: `--from-file PATH`, `--profile TEXT`, `--from-file FILE`. |
+| `secret rotate` | option text, metavar, default wording, or switch grouping: `--from-file PATH`, `--profile TEXT`, `--from-file FILE`; `--mcp-url URL` added (where the typed value is sent). |
 | `setup claude` | Usage/description wording; option text, metavar, default wording, or switch grouping: `--notices off` (#154), `--mcp-url URL`, `-c, --context-id TEXT`, `--profile TEXT`, `--project-dir DIR`, `-y, --non-interactive`, `--guardrails off\|CONTEXT_ID`, `--tool-profile NAME`, `--scope [project\|user]`, `--context CONTEXT_ID`, `--session-hook`, `--no-session-hook`, `--sync-hook`, `--no-sync-hook`, `--commands`, `--no-commands`, `--no-auto-context`, `--mcp-url TEXT`, `--context-id TEXT`, `--project-dir TEXT`, `--session-hook / --no-session-hook`, `--sync-hook / --no-sync-hook`, `--commands / --no-commands`. |
 | `setup codex` | Usage/description wording; option text, metavar, default wording, or switch grouping: `--notices off` (#154), `--profile TEXT`, `-c, --context-id TEXT`, `--guardrails off\|CONTEXT_ID`, `--tool-profile NAME`, `--add-tools NAME[,NAME...]`, `--url-form`, `--mcp-url URL`, `--api-key-env VAR`, `-y, --non-interactive`, `--api-key TEXT`, `--project-dir DIR`, `--context-id TEXT`, `--mcp-url TEXT`. |
 | `setup hermes` | Usage/description wording; option text, metavar, default wording, or switch grouping: `--notices off` (#154), `--profile TEXT`, `-c, --context-id TEXT`, `--tool-profile NAME`, `--add-tools NAME[,NAME...]`, `--agents-md [PATH]`, `--url-form`, `--mcp-url URL`, `--api-key-env VAR`, `-y, --non-interactive`, `--api-key TEXT`, `--project-dir DIR`, `--context-id TEXT`, `--mcp-url TEXT`. |

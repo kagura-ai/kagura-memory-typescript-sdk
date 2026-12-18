@@ -80,7 +80,7 @@ export function productionDeps(overrides: Partial<CliDeps> = {}): CliDeps {
     resolveAuth,
     makeFilesClient: (auth, workspaceIdHint) => restClient(FilesClient, auth, workspaceIdHint),
     makeResourceClient: (auth) => restClient(ResourceClient, auth),
-    makeSecretClient: () => restClient(SecretClient, undefined),
+    makeSecretClient: (auth) => restClient(SecretClient, auth),
     makeMemoryClient: (auth) => restClient(MemoryClient, auth),
     makeWorkspaceClient: (auth, workspaceIdHint) => restClient(WorkspaceClient, auth, workspaceIdHint),
     isTty: () => Boolean(process.stdout.isTTY),

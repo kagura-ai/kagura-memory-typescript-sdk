@@ -133,6 +133,18 @@ a user or password, a control, bidirectional-format or whitespace
 character, or another scheme is shown as `(a value that is not a plain
 http(s) URL)`.
 
+A value you type or pipe in for one command rides on the account
+credential's request: the resource key of `resource ingest`,
+`ingest-batch` and `import` (`-k`), the value of `secret put` and
+`secret rotate`, and the secret `secret grant` decrypts and re-encrypts to
+the recipients the server lists. These commands take `--mcp-url` for the
+server to send it to. Without it, when the account credential is the
+`api_key` of a `.kagura.json` in the current directory (not your home
+directory) and that file's `mcp_url` would be the server, they stop with
+exit 1 before sending anything, name the file and its URL, and say to pass
+`--mcp-url` with that server's URL. A home-directory file,
+`KAGURA_API_KEY`, an OAuth profile and the default URL are unchanged.
+
 Credentials travel over HTTPS only. Every client, `login()`, `auth login
 --server` and the URL every `setup` subcommand puts in a harness entry
 (`setup claude`, `setup codex`, `setup hermes` and `setup openclaw`)

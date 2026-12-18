@@ -23,7 +23,7 @@ import {
   type CommandDeps,
   type CommandGroup,
 } from "../command.js";
-import { resolveCliAuth } from "../credentialSource.js";
+import { resolveTypedSecretAuth, TYPED_SECRET_MCP_URL } from "../credentialSource.js";
 import { cliErrorMessage, formatJson } from "../output.js";
 import {
   CliError,
@@ -91,6 +91,16 @@ const VERSION: FlagSpec = {
   help: "Document version",
 };
 const OP: FlagSpec = { name: "op", type: "value", metavar: "[upsert|delete]", help: "Operation" };
+/**
+ * Where the `-k` key goes: the account credential's server unless given.
+ * Not in the Python CLI.
+ */
+const MCP_URL: FlagSpec = {
+  ...TYPED_SECRET_MCP_URL,
+  help: "MCP URL of the server to send the resource key to (default: the credential's own URL)",
+};
+/** What {@link resolveTypedSecretAuth} names when it holds the key back. */
+const RESOURCE_KEY = "the resource key (-k)";
 
 const OPS = ["upsert", "delete"] as const;
 
@@ -520,6 +530,7 @@ const ingest: Command = {
       VERSION,
       PAYLOAD,
       IMPORTANCE,
+      MCP_URL,
     ],
   },
   run: async (deps, args) => {
@@ -539,8 +550,9 @@ const ingest: Command = {
       rawImportance === undefined ? undefined : parseFloatOption(IMPORTANCE, rawImportance);
 
     const { config } = resolveConfig(deps, undefined, false);
+    const auth = resolveTypedSecretAuth(deps, config, args.values["mcp-url"], RESOURCE_KEY);
     return runAndDump(deps, RESOURCE_EVENT_RESPONSE, "ResourceClient.ingest_event", () =>
-      deps.makeResourceClient().ingestEvent(resourceId, apiKey, {
+      deps.makeResourceClient(auth).ingestEvent(resourceId, apiKey, {
         docId,
         op,
         ...(version !== undefined ? { version } : {}),
@@ -579,7 +591,7 @@ const FILE: FlagSpec = {
 const ingestBatch: Command = {
   summary: "Ingest a batch of resource events from a JSON file.",
   description: examples("resource ingest-batch -r products -k KEY -f events.json"),
-  spec: { flags: [RESOURCE_ID, API_KEY, { ...FILE, required: true }] },
+  spec: { flags: [RESOURCE_ID, API_KEY, { ...FILE, required: true }, MCP_URL] },
   run: async (deps, args) => {
     rejectExtraArgs(args);
     const resourceId = resourceIdInPath(args);
@@ -605,9 +617,10 @@ const ingestBatch: Command = {
     }
     const events_ = parsed as Record<string, unknown>[];
     const { config } = resolveConfig(deps, undefined, false);
+    const auth = resolveTypedSecretAuth(deps, config, args.values["mcp-url"], RESOURCE_KEY);
     return runAndDump(deps, RESOURCE_EVENT_BATCH_RESPONSE, "ResourceClient.ingest_events", () =>
       deps
-        .makeResourceClient()
+        .makeResourceClient(auth)
         .ingestEvents(resourceId, apiKey, events_.map(toEventInput)),
     );
   },
@@ -659,6 +672,7 @@ const importCmd: Command = {
       IMPORT_VERSION,
       VERBOSE_FLAG,
       PROGRESS_FLAG,
+      MCP_URL,
     ],
   },
   run: async (deps, args) => {
@@ -747,9 +761,10 @@ async function importRows(deps: CommandDeps, args: ParsedArgs, input: ImportInpu
   // one success or error.
   const { config } = resolveConfig(deps, undefined, false);
   const onProgress = resolveProgress(args.counts.verbose ?? 0, progress, deps.writeError);
+  const auth = resolveTypedSecretAuth(deps, config, args.values["mcp-url"], RESOURCE_KEY);
   const client = (() => {
     try {
-      return deps.makeResourceClient(resolveCliAuth(deps, config));
+      return deps.makeResourceClient(auth);
     } catch (e) {
       throw e instanceof CliError || e instanceof CliUsageError ? e : new CliError(cliErrorMessage(e));
     }

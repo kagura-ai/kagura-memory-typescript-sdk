@@ -6,6 +6,32 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- `resource ingest`, `resource ingest-batch`, `resource import`,
+  `secret put`, `secret rotate` and `secret grant` take `--mcp-url`, the
+  server to send the typed value to: the `-k` resource key, the secret's
+  value read from stdin or `--from-file`, or the secret `grant` decrypts
+  and re-encrypts to the recipients the server lists. With it, the
+  account credential the chain resolves goes there too, as `--mcp-url`
+  does elsewhere. Without it, when that credential is the `api_key` of a
+  `.kagura.json` in the current directory (not the home directory) whose
+  `mcp_url` would be the server (and is not the default one), the command
+  stops with exit 1 before sending anything; the message names the file,
+  shows its URL once (as the 0.28.1 notices do) and says to pass
+  `--mcp-url` with that server's URL. Behaviour change: such a command
+  that used to send the value to the current directory's `mcp_url` now
+  needs `--mcp-url`. A `~/.kagura.json`, `KAGURA_API_KEY` (with
+  `KAGURA_MCP_URL`), an OAuth profile and the default URL are unchanged.
+  Checked and unchanged, since none sends a value typed for the call to a
+  server a current-directory file chooses: `secret get`, `secret exec`
+  and `secret keygen` (decrypt locally, or send only a public key), `files
+  upload`, `workspace invite create` and `auth create-key` (no typed
+  secret), `auth login --invite` (`--server`, else `KAGURA_MCP_URL`, else
+  the default), and `setup claude --api-key` and the harness setups'
+  `--api-key-env` (`--mcp-url`, else `KAGURA_MCP_URL` or the default since
+  0.28.1).
+
 ## [0.28.1] - 2026-12-18
 
 ### Fixed

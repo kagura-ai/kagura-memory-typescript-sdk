@@ -61,6 +61,8 @@ function harness(options: { tty?: boolean; stdin?: string | null; confirm?: bool
     login: (() => {}) as unknown as CliDeps["login"],
     refresh: (() => {}) as unknown as CliDeps["refresh"],
     loadConfig: () => ({ api_key: "k" }),
+    // The credential the typed-value commands resolve before they send.
+    resolveAuth: () => ({ kind: "static", apiKey: "k", mcpUrl: "https://api.test/mcp", source: "config" }),
     makeClient: (() => {
       throw new Error("MCP client not expected here");
     }) as unknown as CliDeps["makeClient"],

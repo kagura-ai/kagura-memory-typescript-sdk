@@ -22,7 +22,8 @@ import { SOURCE_LABEL } from "../auth/types.js";
 import type { KaguraConfig } from "../config.js";
 import { excMessage } from "../errors.js";
 import { pyStrip } from "../pyCompat.js";
-import { noteUnusedConfigUrl } from "./credentialUrl.js";
+import { noteUnusedConfigUrl, typedSecretRefusal } from "./credentialUrl.js";
+import type { FlagSpec } from "./parseArgs.js";
 import { CliError } from "./parse.js";
 import { resolveConfig, type ClientCommandContext } from "./runClientCommand.js";
 
@@ -64,6 +65,51 @@ export function resolveCliAuth(
     throw new CliError(excMessage(e));
   }
   noteUnusedConfigUrl(ctx, config, auth);
+  return auth;
+}
+
+/**
+ * `--mcp-url` on a command that sends a value typed or piped in for the
+ * call (a resource key, a secret's value): the server it goes to. See
+ * {@link resolveTypedSecretAuth}.
+ */
+export const TYPED_SECRET_MCP_URL: FlagSpec = {
+  name: "mcp-url",
+  type: "value",
+  metavar: "URL",
+  help: "MCP URL of the server to send it to (default: the credential's own URL)",
+};
+
+/**
+ * The credential for a command that sends `secret`, a value the user typed
+ * or piped in for this call, along with it.
+ *
+ * With `mcpUrl` (the command's `--mcp-url`, not blank) the chain's
+ * credential goes there, whichever source won, as `--mcp-url` does on
+ * every command. Without it, each credential keeps its own URL
+ * ({@link resolveCliAuth}), and the command stops before sending when only
+ * a current-directory `.kagura.json` names the server
+ * ({@link typedSecretRefusal}).
+ *
+ * @throws CliError (exit 1) when no credential resolves, or for that refusal.
+ */
+export function resolveTypedSecretAuth(
+  ctx: Pick<ClientCommandContext, "resolveAuth" | "writeError">,
+  config: KaguraConfig,
+  mcpUrl: string | undefined,
+  secret: string,
+): ResolvedAuth {
+  // `||`, as `setup claude` reads its --mcp-url: an empty value is no URL.
+  if (mcpUrl) {
+    try {
+      return ctx.resolveAuth({ apiKey: null, mcpUrl, profile: null, config });
+    } catch (e) {
+      throw new CliError(excMessage(e));
+    }
+  }
+  const auth = resolveCliAuth(ctx, config);
+  const refusal = typedSecretRefusal(config, auth, secret);
+  if (refusal !== null) throw new CliError(refusal);
   return auth;
 }
 
