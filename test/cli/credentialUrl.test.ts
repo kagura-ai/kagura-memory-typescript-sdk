@@ -83,14 +83,14 @@ describe("unusedConfigUrlNotice", () => {
     const env = unusedConfigUrlNotice("./.kagura.json", FILE, "env", `${ENV}/`)!;
     expect(env).toBe(
       `Note: the mcp_url in ./.kagura.json (${FILE}) was not used: it goes only with an api_key in that same ` +
-        `file, and KAGURA_API_KEY was sent to ${ENV}. To use that server, set KAGURA_MCP_URL=${FILE} to send ` +
-        "KAGURA_API_KEY there, or put that server's api_key in ./.kagura.json.",
+        `file, and KAGURA_API_KEY was sent to ${ENV}. To use that server, set KAGURA_MCP_URL to that server's ` +
+        "URL to send KAGURA_API_KEY there, or put that server's api_key in ./.kagura.json.",
     );
     expect(unusedConfigUrlNotice(".kagura.json", FILE, "oauth", PROFILE)).toContain(
-      `kagura-memory auth login --server ${FILE} --profile <name>`,
+      "kagura-memory auth login --server with that server's URL",
     );
     expect(unusedConfigUrlNotice(".kagura.json", FILE, "flag", DEFAULT_MCP_URL)).toContain(
-      `pass --mcp-url ${FILE} to send --api-key there`,
+      "pass --mcp-url with that server's URL to send --api-key there",
     );
     for (const origin of ["env", "oauth", "flag"] as const) {
       expect(unusedConfigUrlNotice(".kagura.json", FILE, origin, DEFAULT_MCP_URL)).not.toContain("\n");

@@ -57,16 +57,22 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `mcp_url` for `KAGURA_API_KEY` or a profile now sets `KAGURA_MCP_URL`,
   logs the profile in against that server, or keeps the `api_key` in the
   same file.
-- The CLI renders a `.kagura.json` `mcp_url` (and a server named from it)
-  safely in its stderr notices, `setup` refusals and `doctor` checks: the
-  value is shown only when it is a plain http(s) URL with a host and no
-  control, bidirectional-format or whitespace characters, cut at 200
-  characters with an ellipsis; anything else is shown as `(a value that is
-  not a plain http(s) URL)` and left out of the suggested command. A
-  decoded `?add_tools=` / `?profile=` / `?tools=` that is not plain text is
-  not quoted in `doctor`'s tools/list check either. `doctor --json` keeps
-  the value as read in `details.mcp_url`. Which URL is compared or used is
-  unchanged.
+- The CLI keeps a `.kagura.json` `mcp_url` (and a server named from it)
+  out of the commands it suggests, and renders it safely in its stderr
+  notices, `setup` refusals and `doctor` checks. The value is shown once,
+  in the description, and never inside a suggested command or after a flag
+  or variable assignment: the remedy names the flag or variable and "that
+  server's URL" (`set KAGURA_MCP_URL to that server's URL`, `kagura-memory
+  auth login --server with that server's URL`, `pass --mcp-url with that
+  server's URL`). It is shown only when it is a plain http(s) URL with a
+  host, no user or password, no control, bidirectional-format or
+  whitespace character and none of `` ` `` `$ ; & | < > ' " \ ( ) { } [ ] * !`,
+  cut at 200 characters with an ellipsis; anything else is shown as `(a
+  value that is not a plain http(s) URL)`. A decoded `?add_tools=` /
+  `?profile=` / `?tools=` that is not plain text is not quoted in
+  `doctor`'s tools/list check either, nor, for a file's URL, one holding
+  those characters. `doctor --json` reports a file's `details.mcp_url` the
+  same way (a long one whole). Which URL is compared or used is unchanged.
 
 ## [0.28.0] - 2026-12-17
 

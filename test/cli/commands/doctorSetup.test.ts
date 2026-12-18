@@ -1335,7 +1335,9 @@ describe("doctor's tools check (#83)", () => {
       section: "tools",
       status: "pass",
       message: `tools/list on the CLI's MCP URL: ${shown}`,
-      details: { mcp_url: url, ...view, tool_count: count },
+      // The URL is the file's: one with a `&` is named by the placeholder
+      // (shownUrl.ts), its view still reported.
+      details: { mcp_url: url.includes("&") ? "(a value that is not a plain http(s) URL)" : url, ...view, tool_count: count },
     });
     expect(section).toBe("pass");
     expect(seen).toEqual([url]);

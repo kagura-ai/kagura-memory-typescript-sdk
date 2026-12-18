@@ -125,7 +125,13 @@ is unchanged. When the CLI passes over a file's `mcp_url` that differs from
 the URL it used, it says so in one line on stderr (never the key): to use
 that server, set `KAGURA_MCP_URL` for `KAGURA_API_KEY`, log a profile in
 there (`kagura-memory auth login --server <url>`), or put that server's
-`api_key` in the same file.
+`api_key` in the same file. The file's URL is shown once in the
+description and never inside a suggested command or after a flag or
+variable: the remedy says "that server's URL" instead. A URL with a
+character a shell reads as syntax (`` ` `` `$ ; & | < > ' " \ ( ) { } [ ] * !`),
+a user or password, a control, bidirectional-format or whitespace
+character, or another scheme is shown as `(a value that is not a plain
+http(s) URL)`.
 
 Credentials travel over HTTPS only. Every client, `login()`, `auth login
 --server` and the URL every `setup` subcommand puts in a harness entry
