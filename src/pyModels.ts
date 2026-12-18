@@ -1341,6 +1341,13 @@ export const REMEMBER_BATCH_RESULT: Model = {
   ],
 };
 
+/** A row's `context_mismatch` (memory-cloud v0.211.0+, #3235): the call's context. */
+const FORGET_CONTEXT_MISMATCH: Model = {
+  name: "ForgetContextMismatch",
+  extra: "allow",
+  fields: [required("call_context_id", "str"), required("call_context_name", nullable("str"))],
+};
+
 const FORGET_ID_RESULT: Model = {
   name: "ForgetIdResult",
   extra: "allow",
@@ -1353,6 +1360,9 @@ const FORGET_ID_RESULT: Model = {
     // memory-cloud v0.209.0 (#3224): a deleted row's context.
     whenSent("context_id", nullable("str")),
     whenSent("context_name", nullable("str")),
+    // memory-cloud v0.211.0 (#3235): the call's context, on a deleted row
+    // from another one.
+    whenSent("context_mismatch", nullable({ model: FORGET_CONTEXT_MISMATCH })),
   ],
 };
 

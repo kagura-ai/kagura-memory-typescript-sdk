@@ -6,7 +6,43 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+Follows memory-cloud v0.211.0 (checked against it).
+
+### Added
+
+- `ForgetContextMismatch`, on `ForgetIdResult.context_mismatch` and on the
+  new `ForgetResult` (the single form of `forget`, still returned
+  unchecked): from memory-cloud v0.211.0 a `forget` by id that deleted a
+  memory from another context than the call's names the call's context
+  (`call_context_id`, `call_context_name`). The single form carries it
+  next to `context_name`; a `memoryIds` reply on each such deleted row,
+  never on a skipped row or at the top level. A row's is read with the
+  row (a malformed one is a `KaguraResponseError`, as a malformed
+  `context_id` is; keys a newer server adds are kept). `kagura-memory
+  forget` prints the reply as before and adds one note on stderr when a
+  memory was deleted from another context. `ForgetOptions.contextId` and
+  `ForgetByIdsOptions.contextId` say that the context does not filter a
+  delete by id.
+- `UpdateMemoryResult` types the `context_*` fields (`ContextEcho`).
+
 ### Changed
+
+- From memory-cloud v0.211.0 an in-place `updateMemory` (`memoryId`)
+  answers with the edited memory's own context in `context_id`,
+  `context_name`, `context_display_name`, `context_is_private` and
+  `context_is_locked`, which can differ from `contextId`; `context_id`
+  alone, with the rest `null`, when the server could not read the
+  context's name after the edit. An `externalId` upsert names the call's
+  context. The reply is returned as sent, as before; the docs of
+  `updateMemory`, `UpdateMemoryResult` and `ContextEcho` no longer say
+  that `context_*` is always the context the call ran in.
+- The docs of `RecallAlsoCurrent`, `RecallResult.folded` and
+  `SupersedeCandidate.target_superseded_by`, and the README, carry the
+  memory-cloud v0.211.0 recall guide: `also_current` leaves out an id the
+  row already names in `supersede_candidate`, `target_superseded_by`,
+  `contradicts` or `folded`; a folded version is not superseded until
+  retired; equal scores do not say which row is current; a row with
+  `target_superseded_by` is compared by date with the row it names.
 
 - `resource ingest`, `resource ingest-batch`, `resource import`,
   `secret put`, `secret rotate` and `secret grant` take `--mcp-url`, the

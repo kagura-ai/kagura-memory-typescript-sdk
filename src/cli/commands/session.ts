@@ -20,6 +20,7 @@ import { excMessage, KaguraError } from "../../errors.js";
 import { isRecord, normalizeNotices } from "../../http.js";
 import type { BootstrapComponentName, BootstrapFormat, ListOrderBy } from "../../models.js";
 import { modelDumpOf } from "../../modelDumpView.js";
+import { uuidOrNone } from "../../pyCompat.js";
 import { pyStr, pyTruthy } from "../../python.js";
 import {
   BOOTSTRAP_RESPONSE,
@@ -334,6 +335,45 @@ function echoForgetRows(writeError: (line: string) => void, rows: unknown): void
   }
 }
 
+/** A context id from a reply, canonical, or `null` when it is no UUID (then it is not shown). */
+function shownContext(value: unknown): string | null {
+  return typeof value === "string" ? uuidOrNone(value) : null;
+}
+
+/**
+ * The stderr line for a `forget` by id that deleted a memory from another
+ * context than the call's (memory-cloud v0.211.0+, `context_mismatch`), or
+ * `null` when none did. A by-id forget is not limited to the call's
+ * context, which `--context-id` or `.kagura.json` filled in; the JSON on
+ * stdout carries the details. Context ids are shown only when they read
+ * as UUIDs.
+ */
+export function forgetMismatchNote(result: unknown): string | null {
+  if (!isRecord(result)) return null;
+  const limit = "a forget by id is not limited to that context";
+  if (!Array.isArray(result.results)) {
+    const mismatch = result.context_mismatch;
+    if (!isRecord(mismatch)) return null;
+    const from = shownContext(result.context_id);
+    const call = shownContext(mismatch.call_context_id);
+    return (
+      `Note: the memory was deleted from ${from === null ? "another context" : `context ${from}`}, ` +
+      `not from the context this call named${call === null ? "" : ` (${call})`}: ${limit}.`
+    );
+  }
+  const rows = result.results.filter(
+    (row): row is Record<string, unknown> =>
+      isRecord(row) && row.status === "deleted" && isRecord(row.context_mismatch),
+  );
+  if (rows.length === 0) return null;
+  const call = shownContext((rows[0]!.context_mismatch as Record<string, unknown>).call_context_id);
+  const count = rows.length === 1 ? "1 deleted memory was" : `${rows.length} deleted memories were`;
+  return (
+    `Note: ${count} in another context than the one this call named${call === null ? "" : ` (${call})`}: ` +
+    `${limit}; context_mismatch is on ${rows.length === 1 ? "its row" : "their rows"}.`
+  );
+}
+
 /**
  * `forget --ids` once its flags are checked (`memory.ts`): one
  * `forget({ memoryIds })` call, its `ForgetBatchResult` printed as the
@@ -355,6 +395,6 @@ export function runForgetByIds(deps: CommandDeps, contextIdFlag: string | undefi
         throw e;
       }
     },
-    { format: dump(FORGET_BATCH_RESULT, "forget") },
+    { format: dump(FORGET_BATCH_RESULT, "forget"), footer: forgetMismatchNote },
   );
 }

@@ -1,5 +1,43 @@
 # SDK ↔ memory-cloud Compatibility
 
+## 0.29.0
+
+**Min memory-cloud:** 0.75.0 — checked against memory-cloud up to **0.211.0** (parity target: the Python SDK and CLI 0.44.0, checked up to 0.142.0; the new surface follows memory-cloud's own contract at 0.211.0).
+
+### What memory-cloud 0.211.0 changed for this SDK
+
+The server source at `v0.211.0` (the `forget` and `update_memory`
+handlers, the memory service's history event, the tool definitions and
+the recall guide) and its CHANGELOG entry were compared with this SDK. No
+tool is added or removed and no reply loses a field, so the change is
+additive. The changes this SDK acts on are covered by contract tests with
+mocked transports (`test/serverV0211.test.ts`); no call was made through
+this SDK to a live server for this release.
+
+Per-surface floor: **0.211.0** `ForgetIdResult.context_mismatch`,
+`ForgetResult.context_mismatch` (`ForgetContextMismatch`), and the
+edited memory's own context in the `context_*` fields of an in-place
+`UpdateMemoryResult`.
+
+| Server | Change | This SDK |
+|---|---|---|
+| 0.211.0 | a `forget` by id that deleted a memory from another context than the call's carries `context_mismatch {call_context_id, call_context_name}`: single form next to `context_name`, `memory_ids` form on each such deleted row, never on a skipped row or at the top level; `forget`'s `context_id` description says it does not filter `memory_id` / `memory_ids` ([memory-cloud#3235](https://github.com/kagura-ai/memory-cloud/issues/3235)) | `ForgetContextMismatch` on `ForgetIdResult.context_mismatch` (read with the row, its extra keys kept) and on the new `ForgetResult` (the single form, returned unchecked); documented on `forget`, `ForgetOptions.contextId` and `ForgetByIdsOptions.contextId`; `kagura-memory forget` prints the reply as before and one note on stderr when a memory was deleted from another context |
+| 0.211.0 | `update_memory` with `memory_id`: the reply's `context_id`, `context_name`, `context_display_name`, `context_is_private` and `context_is_locked` name the edited memory's own context; when its name cannot be read after the commit, `context_id` stays and the rest are `null`; the `external_id` upsert keeps the call's context ([memory-cloud#3237](https://github.com/kagura-ai/memory-cloud/issues/3237)) | `UpdateMemoryResult` extends `ContextEcho` (still returned unchecked); documented on `updateMemory`, `UpdateMemoryResult` and `ContextEcho`; `update-memory` prints the reply as sent |
+| 0.211.0 | the history event of a by-id `forget` is recorded under the deleted memory's own workspace and context ([memory-cloud#3236](https://github.com/kagura-ai/memory-cloud/issues/3236)) | no change (server side; `changesSince` reads the rows as before) |
+| 0.211.0 | the recall guide says `also_current` leaves out an id the row already names in `supersede_candidate`, `target_superseded_by`, `contradicts` or `folded`; a folded version is not superseded and how to retire it; equal scores do not say which row is current; a row with `target_superseded_by` is compared by date with the row it names ([memory-cloud#3234](https://github.com/kagura-ai/memory-cloud/issues/3234)) | documented on `RecallAlsoCurrent`, `RecallResult.folded`, `SupersedeCandidate.target_superseded_by` and in the README |
+
+A server before 0.211.0 sends no `context_mismatch` and names the call's
+context on an in-place `update_memory`; nothing in this SDK depends on
+either.
+
+The client-side changes of this release are not tied to a server version:
+`resource ingest`, `ingest-batch` and `import`, and `secret put`,
+`rotate` and `grant` take `--mcp-url` and stop before sending a value
+typed for the call to a server only a current-directory `.kagura.json`
+names; `forget({ memoryIds })`, `restoreMemory` and
+`AgentsClient.bootstrap` refuse an id padded with whitespace, as the
+Python SDK does. See the changelog.
+
 ## 0.28.1
 
 **Min memory-cloud:** 0.75.0 — checked against memory-cloud up to **0.210.0** (parity target: the Python SDK and CLI 0.44.0, checked up to 0.142.0; the new surface follows memory-cloud's own contract at 0.210.0; [#184](https://github.com/kagura-ai/kagura-memory-typescript-sdk/pull/184)).

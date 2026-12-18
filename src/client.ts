@@ -118,6 +118,7 @@ import type {
   BootstrapResponse,
   ChangesSinceResponse,
   ForgetBatchResult,
+  ForgetResult,
   GuideResponse,
   RestoreMemoryResult,
   ListMatchingResponse,
@@ -1481,6 +1482,11 @@ export interface RememberBatchOptions {
 }
 
 export interface ForgetOptions {
+  /**
+   * The call's context. It filters `query`; it does not filter `memoryId`,
+   * which is deleted wherever it is (the reply's `context_mismatch` names
+   * this context when the memory was in another, memory-cloud v0.211.0+).
+   */
   contextId: string;
   /** UUID of one memory to delete. */
   memoryId?: string;
@@ -1493,6 +1499,11 @@ export interface ForgetOptions {
 }
 
 export interface ForgetByIdsOptions {
+  /**
+   * The call's context. It does not filter `memoryIds`: each is deleted
+   * wherever it is, and a deleted row from another context carries
+   * `context_mismatch` naming this one (memory-cloud v0.211.0+).
+   */
   contextId: string;
   /**
    * 1-50 distinct memory UUIDs to delete in one call (memory-cloud
@@ -4778,6 +4789,13 @@ export class KaguraClient {
    * (memory-cloud v0.142.0+, #2615) comes, and is read fail-open, as on
    * {@link remember}.
    *
+   * An in-place edit (`memoryId`) edits the memory in the context it is
+   * in, which can differ from `contextId`; from memory-cloud v0.211.0
+   * (#3237) the reply's `context_*` fields name that context (with
+   * `context_id` alone when its name could not be read afterwards; see
+   * {@link UpdateMemoryResult}). An older server named the call's context.
+   * An upsert (`externalId`) writes into the call's context and names it.
+   *
    * Check `supersede_candidate.acceptance` before an accept — on the
    * {@link reference} reply (v0.137.0+) or the {@link recall} row
    * (v0.142.0+, #2508): `allowed: false` says why it would be refused.
@@ -4916,7 +4934,14 @@ export class KaguraClient {
    * memory lived in (memory-cloud v0.209.0+, #3224; an older server named
    * the call's context). With `memoryIds` each deleted row carries its own
    * pair, and the top-level pair is `null` when the deletions were in
-   * several contexts.
+   * several contexts. `contextId` does not filter a by-id delete: from
+   * v0.211.0 (#3235) a deletion from another context carries
+   * `context_mismatch` (`{ call_context_id, call_context_name }`, see
+   * {@link ForgetContextMismatch}) naming the call's context — next to
+   * `context_name` with `memoryId`, on each such deleted row with
+   * `memoryIds` (never on a skipped row, never at the top level). It is
+   * informational; the memory is deleted either way. The single form's
+   * reply is returned unchecked, as {@link ForgetResult}.
    *
    * @throws KaguraPermissionError for a workspace viewer, which has
    *   read-only access (`requiredRole: "member"`).
@@ -4930,9 +4955,9 @@ export class KaguraClient {
    *   the model (`operation` `"forget"`).
    */
   async forget(options: ForgetByIdsOptions): Promise<ForgetBatchResult>;
-  async forget(options: ForgetOptions): Promise<ToolResult>;
-  async forget(options: ForgetOptions | ForgetByIdsOptions): Promise<ToolResult | ForgetBatchResult>;
-  async forget(options: ForgetOptions | ForgetByIdsOptions): Promise<ToolResult | ForgetBatchResult> {
+  async forget(options: ForgetOptions): Promise<ForgetResult>;
+  async forget(options: ForgetOptions | ForgetByIdsOptions): Promise<ForgetResult | ForgetBatchResult>;
+  async forget(options: ForgetOptions | ForgetByIdsOptions): Promise<ForgetResult | ForgetBatchResult> {
     if (isSet(options.memoryIds)) {
       const label = (camel: string) => optionLabel(options, camel);
       if (options.memoryId || options.query) {
