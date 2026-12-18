@@ -3530,7 +3530,12 @@ export interface ForgetIdResult {
   context_id?: string | null;
   /** That context's name (v0.209.0+); absent on other rows. */
   context_name?: string | null;
-  /** The call's context, on a deleted row from another context (v0.211.0+). */
+  /**
+   * The call's context, on a deleted row from another context (v0.211.0+).
+   * Read fail-open: a value that is not this shape never fails the reply
+   * (the delete has committed); it is returned as sent, and the CLI prints
+   * it as `null`.
+   */
   context_mismatch?: ForgetContextMismatch | null;
   [key: string]: unknown;
 }

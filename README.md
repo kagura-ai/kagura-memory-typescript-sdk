@@ -1033,6 +1033,11 @@ added**, each on purpose or out of reach:
   `apply_supersede` actions) after `related_indexes_reverted`. A reply
   without them prints as before, where the Python CLI 0.52.0 prints its
   defaults (`null`, `0`).
+- `forget` prints one note on stderr after the reply when the server sends
+  `context_mismatch` (memory-cloud v0.211.0+), naming the context the
+  memory was deleted from and the one the call named; the Python CLI
+  0.57.2 does not read the field and prints no note. The reply on stdout
+  is printed as before.
 
 **`guardrails load` and `guardrails digest`** (memory-cloud v0.74.0+)
 take the context as an optional argument, else `context_id` from

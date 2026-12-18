@@ -1361,8 +1361,11 @@ const FORGET_ID_RESULT: Model = {
     whenSent("context_id", nullable("str")),
     whenSent("context_name", nullable("str")),
     // memory-cloud v0.211.0 (#3235): the call's context, on a deleted row
-    // from another one.
-    whenSent("context_mismatch", nullable({ model: FORGET_CONTEXT_MISMATCH })),
+    // from another one. Fail-open (`null` for a value the model refuses):
+    // the delete has already committed, the field is informational, and
+    // the Python SDK's model does not declare it, so a drifted value must
+    // never fail the reply.
+    whenSent("context_mismatch", { orNone: FORGET_CONTEXT_MISMATCH }),
   ],
 };
 

@@ -161,29 +161,71 @@ describe("forget by memoryIds: context_mismatch on deleted rows only (v0.211.0)"
   it.each([
     ["a string", "dev"],
     ["no call_context_id", { call_context_name: "dev" }],
+    ["no call_context_name", { call_context_id: CALL_CTX }],
+    ["a null call_context_id", { call_context_id: null, call_context_name: "dev" }],
     [
-      "a numeric call_context_id",
-      { call_context_id: 7, call_context_name: "dev" },
+      "a numeric call_context_name",
+      { call_context_id: CALL_CTX, call_context_name: 7 },
     ],
   ])(
-    "refuses a row whose context_mismatch is %s, as the row's context pair is refused",
+    "keeps the reply when a row's context_mismatch is %s (the delete has committed)",
     async (_name, value) => {
-      const { client } = wired("forget", {
+      const drifted = {
         ...BATCH,
         results: [
           { ...BATCH.results[0], context_mismatch: value },
           ...BATCH.results.slice(1),
         ],
+      };
+      const { client } = wired("forget", drifted);
+      const reply = await client.forget({
+        contextId: CALL_CTX,
+        memoryIds: [MEM_A, MEM_B, MEM_C],
       });
-      const err = await client
-        .forget({ contextId: CALL_CTX, memoryIds: [MEM_A, MEM_B, MEM_C] })
-        .catch((e: unknown) => e);
-      expect(err).toBeInstanceOf(KaguraResponseError);
-      expect((err as KaguraResponseError).message).toContain(
-        "context_mismatch",
-      );
+      // Returned as sent, as the Python SDK keeps a field its model lacks.
+      expect(reply).toEqual(drifted);
+
+      // The CLI prints the model's read of it: null, and exits 0.
+      const h = cli();
+      h.server.toolResults.forget = drifted;
+      expect(
+        await runCli(["forget", "--ids", `${MEM_A},${MEM_B},${MEM_C}`], h.deps),
+      ).toBe(0);
+      const printed = JSON.parse(h.out.join("\n")) as {
+        results: Record<string, unknown>[];
+        deleted_count: number;
+      };
+      expect(printed.results[0]!.context_mismatch).toBeNull();
+      expect(printed.deleted_count).toBe(2);
     },
   );
+
+  it("has no context_mismatch on a deleted row whose context the server could not tell", async () => {
+    const unknown = { memory_id: MEM_A, status: "deleted", context_id: null, context_name: null };
+    const { client } = wired("forget", {
+      ...BATCH,
+      results: [unknown, ...BATCH.results.slice(1)],
+    });
+    const reply = await client.forget({
+      contextId: CALL_CTX,
+      memoryIds: [MEM_A, MEM_B, MEM_C],
+    });
+    expect(reply.results[0]).toEqual(unknown);
+    expect("context_mismatch" in reply.results[0]!).toBe(false);
+  });
+
+  it("prints no note for a deleted row whose context the server could not tell", async () => {
+    const h = cli();
+    h.server.toolResults.forget = {
+      ...BATCH,
+      results: [
+        { memory_id: MEM_A, status: "deleted", context_id: null, context_name: null },
+        ...BATCH.results.slice(1),
+      ],
+    };
+    expect(await runCli(["forget", "--ids", `${MEM_A},${MEM_B},${MEM_C}`], h.deps)).toBe(0);
+    expect(h.err).toEqual([]);
+  });
 
   it("keeps a key a newer server adds to context_mismatch", async () => {
     const wider = { ...MISMATCH, call_context_display_name: "Dev" };
@@ -254,6 +296,28 @@ describe("updateMemory in place names the edited memory's context (v0.211.0)", (
     });
     expect(reply).toEqual(unread);
     expect(reply.context_id).toBe(OWN_CTX);
+  });
+
+  it("keeps the call's context on an upsert by externalId", async () => {
+    const upserted = {
+      ...UPDATED_OTHER,
+      memory_id: MEM_B,
+      operation: "upserted",
+      context_id: CALL_CTX,
+      context_name: "dev",
+      context_display_name: "Dev",
+    };
+    const { server, client } = wired("update_memory", upserted);
+    const reply = await client.updateMemory({
+      contextId: CALL_CTX,
+      externalId: "ext-1",
+      summary: "s",
+    });
+    expect(reply).toEqual(upserted);
+    expect(reply.context_id).toBe(CALL_CTX);
+    const call = server.requests.find((r) => r.body?.method === "tools/call")!;
+    const args = (call.body!.params as { arguments: Record<string, unknown> }).arguments;
+    expect([args.context_id, args.external_id]).toEqual([CALL_CTX, "ext-1"]);
   });
 
   it("prints the reply as sent with update-memory", async () => {

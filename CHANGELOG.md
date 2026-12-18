@@ -16,9 +16,10 @@ Follows memory-cloud v0.211.0 (checked against it).
   memory from another context than the call's names the call's context
   (`call_context_id`, `call_context_name`). The single form carries it
   next to `context_name`; a `memoryIds` reply on each such deleted row,
-  never on a skipped row or at the top level. A row's is read with the
-  row (a malformed one is a `KaguraResponseError`, as a malformed
-  `context_id` is; keys a newer server adds are kept). `kagura-memory
+  never on a skipped row or at the top level. A row's is read
+  fail-open, since the delete has already committed: a value of another
+  shape never fails the reply (it is returned as sent, and the CLI prints
+  it as `null`); keys a newer server adds are kept. `kagura-memory
   forget` prints the reply as before and adds one note on stderr when a
   memory was deleted from another context. `ForgetOptions.contextId` and
   `ForgetByIdsOptions.contextId` say that the context does not filter a
@@ -49,8 +50,8 @@ Follows memory-cloud v0.211.0 (checked against it).
   server to send the typed value to: the `-k` resource key, the secret's
   value read from stdin or `--from-file`, or the secret `grant` decrypts
   and re-encrypts to the recipients the server lists. With it, the
-  account credential the chain resolves goes there too, as `--mcp-url`
-  does elsewhere. Without it, when that credential is the `api_key` of a
+  account credential the chain resolves goes there too. A blank or
+  whitespace-only `--mcp-url` counts as none. Without it, when that credential is the `api_key` of a
   `.kagura.json` in the current directory (not the home directory) whose
   `mcp_url` would be the server (and is not the default one), the command
   stops with exit 1 before sending anything; the message names the file,
@@ -76,10 +77,12 @@ Follows memory-cloud v0.211.0 (checked against it).
   send the ids as given; `AgentsClient.bootstrap` refuses a padded
   `agentId` and still puts the canonical form in the path. They used to
   trim before checking, so a padded id passed the local check, and
-  `forget` and `restoreMemory` sent it padded. The other spellings Python
-  reads (any case, `{braces}`, `urn:uuid:`, dashless) are read as before.
-  `setup codex` no longer promises a guardrail digest for a padded
-  `?guardrails=` value in `--mcp-url`.
+  `forget` and `restoreMemory` sent it padded. These calls now accept
+  exactly the spellings Python's `uuid.UUID` accepts: an upper-case
+  `URN:UUID:` prefix, which the old check read, is refused, and a few it
+  refused (a bare `uuid:` or `urn:` prefix, a single brace, `_` between
+  digits) are accepted and, for `forget` and `restoreMemory`, sent as
+  given.
 
 ## [0.28.1] - 2026-12-18
 
