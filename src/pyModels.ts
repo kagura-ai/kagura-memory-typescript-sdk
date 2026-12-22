@@ -1286,10 +1286,14 @@ export const SLEEP_QUESTION: Model = {
 /** The {@link SLEEP_QUESTION} fields that read `null` when absent or unreadable. */
 export const SLEEP_QUESTION_LENIENT_KEYS: readonly string[] = lenientKeys(SLEEP_QUESTION);
 
-/** `bootstrap`'s `questions` block (memory-cloud v0.213.0+, #3245), read as {@link SERVICE_NOTICES} is. */
+/**
+ * `bootstrap`'s `questions` block (memory-cloud v0.213.0+, #3245), read as
+ * {@link SERVICE_NOTICES} is, except that an unreadable `provenance` reads
+ * `null` rather than losing the questions.
+ */
 const SLEEP_QUESTIONS: Model = {
   name: "SleepQuestions",
-  fields: [optional("provenance", nullable("str")), required("items", { readableList: SLEEP_QUESTION })],
+  fields: [optional("provenance", { orNull: "str" }), required("items", { readableList: SLEEP_QUESTION })],
 };
 
 /** A `bootstrap` reply, as Python's `BootstrapResponse` reads it (dumped by alias). */

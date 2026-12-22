@@ -1490,9 +1490,10 @@ export interface SleepReportDetail extends SleepReport {
    * Present when the server left the lane picker's actions and result block
    * out (memory-cloud v0.213.0+, memory-cloud#3245): they are shown only
    * with the person's own credential, not an agent-bound, delegated or
-   * connector key. `rollbackSleepRun` refuses such a run on that credential.
-   * Absent when nothing was left out and on an older server. Read
-   * fail-open: a value that is not an object is `null`, never a failed call.
+   * connector key. `rollbackSleepRun` refuses the run on that credential
+   * when `lane_select_actions` is above 0. Absent when nothing was left out
+   * and on an older server. Read fail-open: a value that is not an object is
+   * `null`, never a failed call.
    */
   withheld?: SleepReportWithheld | null;
 }
@@ -2153,7 +2154,9 @@ export interface RecallResponse {
    * A topic bundle Sleep built that holds a returned row (memory-cloud
    * v0.213.0+, memory-cloud#3245, **experimental**), at most one today.
    * Only while the context's topic bundle job is on, for the person's own
-   * credential, and never on `verbosity: "minimal"`; absent otherwise.
+   * credential, on a single-context recall (no `contextIds`) in relevance
+   * order without filters that is not `degraded`, and never on
+   * `verbosity: "minimal"`; absent otherwise.
    */
   topic_bundles?: TopicBundle[];
   /**
@@ -3565,8 +3568,9 @@ export interface BootstrapResponse extends ContextEcho {
    * does not say `?notices=off`.
    *
    * Read fail-open, as {@link notices} is: a question without a readable
-   * `question` is dropped, another unreadable field is `null`, and a block
-   * that is not an object, or keeps no question, is `null`.
+   * `question` is dropped, another unreadable field is `null`
+   * (the block's `provenance` too), and a block that is not an object, or
+   * keeps no question, is `null`.
    */
   questions?: SleepQuestions | null;
   format?: string | null;
@@ -3952,9 +3956,10 @@ export interface GuideResponse {
  * event changed (empty otherwise, and when the caller may not read the
  * versions around it). `writer` is `api`, `rollback`, `erasure`
  * (v0.123.0+, #2244) or `sleep` (v0.213.0+, #3245: Sleep's lane picker
- * changed the memory's type or put it back). `by_you` says the caller or a linked account wrote
- * it; `agent_id` / `session_id` show on the caller's own events only. The
- * value sets are plain `string`.
+ * changed the memory's type or put it back, or the user's yes to one of
+ * Sleep's questions given outside the web UI did). `by_you` says the caller
+ * or a linked account wrote it; `agent_id` / `session_id` show on the
+ * caller's own events only. The value sets are plain `string`.
  */
 export interface MemoryRevision {
   version: number;
@@ -3975,7 +3980,8 @@ export interface MemoryRevision {
  * One page of a memory's revision log, newest first; page on with
  * `cursor: next_cursor` while `has_more`. `truncated` reports a `maxChars`
  * cut. Connector re-indexes write no events, nor does Sleep maintenance
- * except its lane picker (`writer` `sleep`, v0.213.0+).
+ * except its lane picker (`writer` `sleep`, v0.213.0+, which a yes to one of
+ * Sleep's questions given outside the web UI also gets).
  */
 export interface RevisionsPage extends ContextEcho {
   /** @default "success" */

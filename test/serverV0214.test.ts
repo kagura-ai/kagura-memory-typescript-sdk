@@ -186,6 +186,18 @@ describe("bootstrap: Sleep's questions (v0.213.0, experimental)", () => {
     });
   });
 
+  it("keeps the questions when `provenance` is unreadable (null) or absent", async () => {
+    const unreadable = wired("bootstrap", bootstrapReply({ questions: { provenance: 5, items: [QUESTION] } }));
+    const expected = { provenance: null, items: [QUESTION] };
+    expect((await unreadable.client.bootstrap({ contextId: CTX })).questions).toEqual(expected);
+    const r = await cli(unreadable.server, ["bootstrap"]);
+    expect([r.code, r.printed().questions]).toEqual([0, expected]);
+
+    const absent = wired("bootstrap", bootstrapReply({ questions: { items: [QUESTION] } }));
+    const reply = await absent.client.bootstrap({ contextId: CTX });
+    expect(reply.questions).toStrictEqual({ items: [QUESTION] });
+  });
+
   it.each([
     ["a string", "ask"],
     ["no items", { provenance: PROVENANCE }],

@@ -584,13 +584,16 @@ export interface RecallOptions {
    * default 20,000; v0.82.0+; under 10,000 v0.202.0+, where an older server
    * answers `validation_error`). `verbosity: "full"` needs 10,000 or more:
    * under it this throws before any request; with `verbosity` omitted the
-   * server refuses when its own default is full. Over budget the server
-   * takes `content` off the lowest-ranked rows first (`full_applied` then
-   * counts the rows that kept it), then `context_summary` off every row
-   * (`context_summary_omitted: true`), then drops the lowest-ranked rows
-   * (`truncated: true`; `count` is the rows returned); from v0.202.0, when
-   * not one row fits, `related_tags`, `hint`, `explore_hints` and
-   * `user_facts` go first, and the top row is always kept.
+   * server refuses when its own default is full. First, `user_facts` rows
+   * past the second are held to a quarter of the budget (v0.212.0+: they
+   * lose their content, then are dropped, `user_facts_truncated: true`).
+   * Over budget the server then leaves `topic_bundles` out whole
+   * (v0.213.0+), then takes `content` off the lowest-ranked rows
+   * (`full_applied` then counts the rows that kept it), then
+   * `context_summary` off every row (`context_summary_omitted: true`), then
+   * drops the lowest-ranked rows (`truncated: true`; `count` is the rows
+   * returned); from v0.202.0, when not one row fits, `related_tags`,
+   * `hint`, `explore_hints` and `user_facts` go first, and the top row is always kept.
    */
   maxChars?: number;
   /**
@@ -2071,8 +2074,8 @@ function withLenientNulls(
  * `questions` (v0.213.0+, #3245). An item without its readable text is
  * dropped from `items`, another field of `lenient` that is absent or
  * unreadable is `null` (the item is kept: the server has already counted it
- * delivered), and a block the model cannot read (no object, no readable
- * item) is `null`. The items are returned as sent otherwise, and a block
+ * delivered), as is an unreadable `provenance` of `questions`, and a block
+ * the model cannot read (no object, no readable item) is `null`. The items are returned as sent otherwise, and a block
  * that reads whole is the block as sent, as is a reply without the key. A
  * reply it changes keeps the one sent for {@link sentReply}.
  *
@@ -2086,7 +2089,7 @@ function withReadableItems(
   lenient: readonly string[],
 ): ToolResult {
   if (!Object.prototype.hasOwnProperty.call(reply, key)) return reply;
-  const block = read[key] as { items: Record<string, unknown>[] } | null | undefined;
+  const block = read[key] as { provenance?: unknown; items: Record<string, unknown>[] } | null | undefined;
   if (block === null || block === undefined) {
     return rewritten(reply, { ...reply, [key]: null });
   }
@@ -2100,8 +2103,13 @@ function withReadableItems(
   const items = pairs.map(([entry, entryRead]) =>
     withLenientNulls(entry as Record<string, unknown>, entryRead, lenient),
   );
-  const changed = items.length !== sentItems.length || items.some((item, index) => item !== sentItems[index]);
-  return changed ? rewritten(reply, { ...reply, [key]: { ...sent, items } }) : reply;
+  // An absent `provenance` stays absent; only one sent and unreadable is null.
+  const unreadProvenance = isSet(sent.provenance) && block.provenance === null;
+  const changed =
+    unreadProvenance || items.length !== sentItems.length || items.some((item, index) => item !== sentItems[index]);
+  if (!changed) return reply;
+  const out = { ...sent, ...(unreadProvenance ? { provenance: null } : {}), items };
+  return rewritten(reply, { ...reply, [key]: out });
 }
 
 /** `reference`'s selectable fields (server `_REFERENCE_FIELDS`), in the server's order. */
@@ -6137,9 +6145,9 @@ export class KaguraClient {
    *   accessible.
    * @throws KaguraError for another refusal (`validation_error`: a
    *   malformed time, `until` not after `since`, a bad `kinds` /
-   *   `session_id` / `cursor`; from v0.212.0 `details.argument` names the
-   *   refused argument and, for a malformed time, `details.example` shows a
-   *   valid call).
+   *   `session_id` / `cursor`; from v0.212.0 `details.argument` can name the
+   *   refused argument (not for `until` not after `since`) and, for a
+   *   malformed time, `details.example` shows a valid call).
    * @throws KaguraResponseError when the reply does not match the model
    *   (`operation` `"changes_since"`).
    */

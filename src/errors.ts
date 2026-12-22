@@ -489,9 +489,11 @@ export class KaguraContextNotInAccessListError extends KaguraContextError {}
  * as `memories_per_day`. A fixed cap has none of them, because waiting
  * will not lift it.
  *
- * Where the deployment offers daily creation limit resets (memory-cloud
- * v0.213.0+, memory-cloud#3260), a `memories_per_day` refusal also carries
- * `details.resets_left` and `details.reset_hint`, and `limit` includes the
+ * While daily creation limit resets apply to the workspace (memory-cloud
+ * v0.213.0+, memory-cloud#3260: the deployment offers them for its plan, for
+ * a limited time after the owner registered), a `memories_per_day` refusal
+ * also carries `details.resets_left`, which can be 0, and
+ * `details.reset_hint`; both are absent otherwise. `limit` includes the
  * resets used today. Using one takes a workspace owner or admin in the web
  * app.
  */
