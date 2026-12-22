@@ -121,7 +121,10 @@ export class KaguraError extends Error {
    * whole, a JSON-RPC error's `data` without its `error` (the code) or an
    * OAuth body without its `error`. `{}` when the SDK raised the error
    * itself or the server sent nothing more. The getters below read the MCP
-   * error-envelope fields from it.
+   * error-envelope fields from it. From memory-cloud v0.212.0
+   * (memory-cloud#3246) an MCP refusal of one argument can carry `argument`,
+   * its name, and for a malformed time `example`, a valid call as text;
+   * neither has a getter.
    */
   readonly details: Record<string, unknown>;
 
@@ -485,6 +488,12 @@ export class KaguraContextNotInAccessListError extends KaguraContextError {}
  * that), else it is derived from `resetsAt` on a time-windowed quota such
  * as `memories_per_day`. A fixed cap has none of them, because waiting
  * will not lift it.
+ *
+ * Where the deployment offers daily creation limit resets (memory-cloud
+ * v0.213.0+, memory-cloud#3260), a `memories_per_day` refusal also carries
+ * `details.resets_left` and `details.reset_hint`, and `limit` includes the
+ * resets used today. Using one takes a workspace owner or admin in the web
+ * app.
  */
 export class KaguraQuotaError extends KaguraError {
   readonly retryAfter: number | null;

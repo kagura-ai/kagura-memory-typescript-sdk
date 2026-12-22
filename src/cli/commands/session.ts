@@ -105,8 +105,8 @@ const BOOTSTRAP_MAX_CHARS: FlagSpec = {
 /**
  * `bootstrap --notices off` (python-sdk#349): `?notices=off` on the MCP URL
  * of this one call, whichever credential source resolved it, stored
- * nowhere. memory-cloud v0.161.0+ (#2762) then leaves service notices out of
- * the reply, so a cron job or CI step does not use up a person's notices.
+ * nowhere. memory-cloud v0.161.0+ (#2762) then leaves service notices (and, from
+ * v0.213.0, Sleep's questions) out of the reply, so a cron job or CI step does not use up a person's notices.
  */
 const NOTICES: FlagSpec = {
   name: "notices",
@@ -114,7 +114,7 @@ const NOTICES: FlagSpec = {
   metavar: "off",
   help:
     "Add ?notices=off to the MCP URL of this call (server v0.161.0+): the reply carries no service " +
-    "notices and uses none up. For headless runs (cron, CI) with a person's credential; 'off' is the " +
+    "notices (nor Sleep's questions, server v0.213.0+) and uses none up. For headless runs (cron, CI) with a person's credential; 'off' is the " +
     "only value, and without it notices stay on.",
 };
 
@@ -180,11 +180,12 @@ const changes: Command = {
   summary: "List what changed in a context since SINCE, oldest first (server v0.93.0+).",
   args: "SINCE",
   description:
-    "  SINCE is ISO 8601 (naive = UTC). Events are created, updated, superseded\n" +
-    "  (with superseded_by), forgotten and restored (server v0.208.0+); a forgotten\n" +
-    "  memory's events carry no summary. Page on with --cursor while has_more is\n" +
-    "  true.\n\n" +
+    "  SINCE is ISO 8601 (naive = UTC) or '<N>d', N days back (0d to 999d; server\n" +
+    "  v0.212.0+). Events are created, updated, superseded (with superseded_by),\n" +
+    "  forgotten and restored (server v0.208.0+); a forgotten memory's events carry\n" +
+    "  no summary. Page on with --cursor and the same SINCE while has_more is true.\n\n" +
     examples(
+      "changes 7d",
       "changes 2026-11-01T00:00:00Z",
       "changes 2026-11-01 --kinds created,forgotten --limit 20",
       "changes 2026-11-04T09:00:00Z --by-me",
@@ -192,7 +193,7 @@ const changes: Command = {
   spec: {
     flags: [
       CONTEXT_ID,
-      { name: "until", type: "value", help: "Window end, exclusive (ISO 8601; default: now)" },
+      { name: "until", type: "value", help: "Window end, exclusive (ISO 8601, or '<N>d' on server v0.212.0+; default: now)" },
       {
         name: "kinds",
         type: "value",

@@ -396,8 +396,8 @@ const searchConfig: Command = {
         name: "user-facts-lane",
         type: "switch",
         help:
-          "Let recall also return up to two memories about the user under " +
-          "user_facts: 'fact' rows, and your own rows of any type where the " +
+          "Let recall also return a few memories about the user (two, or the " +
+          "context's row cap on server v0.212.0+) under user_facts: 'fact' rows, and your own rows of any type where the " +
           "deployment marks them (server v0.184.0+; any type v0.189.0+)",
       },
       { name: "no-user-facts-lane", type: "switch", help: "Turn the user facts lane off" },

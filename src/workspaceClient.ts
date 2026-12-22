@@ -163,7 +163,7 @@ export interface ListInvitationsOptions {
   includeAccepted?: boolean;
 }
 
-/** An operation-history `target_type` filter: the values memory-cloud v0.154.0 knows, or any other string. */
+/** An operation-history `target_type` filter: the values memory-cloud v0.213.0 knows, or any other string. */
 export type OperationHistoryTargetType =
   | "memory"
   | "context"
@@ -171,6 +171,8 @@ export type OperationHistoryTargetType =
   | "credential"
   | "integration"
   | "sleep"
+  /** memory-cloud v0.213.0+; an older server refuses it with a 422. */
+  | "workspace"
   | (string & {});
 
 /** An operation-history `outcome` filter: the values memory-cloud v0.154.0 knows, or any other string. */
@@ -198,11 +200,15 @@ export interface ListOperationHistoryOptions {
   agentId?: string;
   /**
    * One of the server's operation names, such as `memory.created`,
-   * `context.updated`, `member.access_changed`, `credential.revoked` or
-   * `sleep.undo` (`operation`, at most 40 characters).
+   * `context.updated`, `member.access_changed`, `credential.revoked`,
+   * `sleep.undo` or `workspace.daily_limit_reset` (v0.213.0+) (`operation`,
+   * at most 40 characters).
    */
   operation?: string;
-  /** `memory`, `context`, `member`, `credential`, `integration` or `sleep` (`target_type`). */
+  /**
+   * `memory`, `context`, `member`, `credential`, `integration`, `sleep` or,
+   * from memory-cloud v0.213.0, `workspace` (`target_type`).
+   */
   targetType?: OperationHistoryTargetType;
   /** `success`, `failure` or `denied` (`outcome`). */
   outcome?: OperationHistoryOutcome;

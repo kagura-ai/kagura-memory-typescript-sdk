@@ -6,6 +6,65 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+Follows memory-cloud v0.212.0 – v0.214.0 (checked against v0.214.0).
+Additive: nothing is removed or changes type.
+
+### Added
+
+- `origin` on `RecallResult` (every `verbosity`, `user_facts` rows
+  included) and `ReferenceMemory` (memory-cloud v0.214.0+,
+  memory-cloud#3288): who wrote a memory that is not the caller's own
+  manual write. Known values, the first that applies: `connector`, `turns`,
+  `agent`, `member`, `unknown`, `sleep`; typed `string`. Absent on the
+  caller's own manual write and from an older server; `unknown` is not the
+  caller's own. `getAgentBootstrap`'s recall rows carry it untyped; the
+  REST memory routes do not send it.
+- `BootstrapResponse.questions` (`SleepQuestions`, `SleepQuestion`;
+  memory-cloud v0.213.0+, memory-cloud#3245, experimental): Sleep's
+  questions about the user's own memories, to ask as written and never to
+  answer for the user. Read fail-open as `notices` is. `?notices=off` turns
+  them off too. The `lane_questions` tool that records an answer is not
+  wrapped; `callRawTool` reaches it.
+- `SleepReportDetail.withheld` (`SleepReportWithheld`, v0.213.0+): the lane
+  picker's actions the server left out because the credential is not the
+  person's own. `action_count` does not count them.
+- Eight optional counters on `RollbackSummary` (v0.213.0+), so on
+  `KaguraPartialRollbackError.summary` too: `lane_picks_reversed`,
+  `lane_picks_kept`, `lane_evictions_kept`, `lane_questions_withdrawn`,
+  `lane_questions_kept`, `lane_answers_kept`, `bundles_reverted`,
+  `bundles_kept`. Read as `?? 0`.
+- Optional types for new reply fields: `RecallResponse.user_facts_truncated`
+  (v0.212.0+) and `topic_bundles` (`TopicBundle`, `TopicBundleItem`;
+  v0.213.0+, experimental); `SearchConfig.user_facts_lane_rows`,
+  `user_facts_lane_chars` (v0.212.0+) and `sleep_jobs` (v0.213.0+);
+  `ContextStats.user_facts_lane` (`UserFactsLaneStats`, v0.212.0+),
+  `topic_bundles` and `topic_bundles_stale` (v0.213.0+);
+  `ServerFeatures.sleep_experimental_jobs` (v0.212.0+);
+  `OperationHistoryPage.offers_daily_limit_resets` (v0.213.0+). `"workspace"`
+  is a known `OperationHistoryTargetType` (v0.213.0+; an older server
+  refuses it).
+
+### Changed
+
+- `changesSince` and `kagura-memory changes` document `"<N>d"` (N days
+  back, `0d` to `999d`; memory-cloud v0.212.0+, memory-cloud#3246) for
+  `since` and `until`. The values were already sent as written.
+- The CLI prints the new blocks only when the server sends them, where it
+  dropped them: `bootstrap` prints `questions`, `sleep report` prints
+  `withheld`, `sleep rollback` prints the new counters.
+- Docs and `--help`: the user facts lane can return more than two rows
+  (the context's row cap, v0.212.0+); `--notices off` names Sleep's
+  questions; `KaguraError.details` can carry `argument` and `example`
+  (v0.212.0+); `rollbackSleepRun` can be refused with `details.reason`
+  `own_credential_required`; the new Sleep action types; revision `writer`
+  `sleep`; `details.resets_left` / `reset_hint` on a daily creation limit;
+  `?profile=full` lists 75 tools from v0.213.0.
+
+### Fixed
+
+- `getSleepReport` no longer drops the reply's `withheld` note, without
+  which a shortened action log looked complete.
+
 ## [0.29.1] - 2026-12-18
 
 ### Changed
