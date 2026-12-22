@@ -141,6 +141,13 @@ export interface Model {
   extra?: "allow";
 }
 
+/** The keys of `model` that read `null` when absent or unreadable: its fields of an `orNull` kind. */
+function lenientKeys(model: Model): readonly string[] {
+  return model.fields
+    .filter((field) => typeof field.kind === "object" && "orNull" in field.kind)
+    .map((field) => field.key);
+}
+
 const required = (key: string, kind: Kind): Field => ({ key, kind });
 /** A field with a default; a list or mapping default is a fresh copy each read, as `default_factory` gives. */
 const optional = (key: string, kind: Kind, value: unknown = null): Field => ({
@@ -464,6 +471,9 @@ export const OPERATION_HISTORY_PAGE: Model = {
     optional("total_capped", "bool", false),
     required("next_cursor", nullable("str")),
     required("retention_days", "int"),
+    // memory-cloud v0.213.0 (#3260): sent only where the deployment offers
+    // daily creation limit resets. Fail-open.
+    whenSent("offers_daily_limit_resets", { orNull: "bool" }),
   ],
 };
 
@@ -747,6 +757,9 @@ const SERVER_FEATURES: Model = {
     optional("user_fact_mark", "bool", false),
     optional("store_turns", "bool", false),
     optional("content_chunks", "bool", false),
+    // memory-cloud v0.212.0 (memory-cloud#3245). Fail-open: a flag that only
+    // informs never fails the reply.
+    whenSent("sleep_experimental_jobs", { orNull: "bool" }),
   ],
 };
 
@@ -906,6 +919,24 @@ const SLEEP_ACTION: Model = {
 };
 
 /**
+ * `get_sleep_report`'s `withheld` note (memory-cloud v0.213.0+, #3245). Any
+ * object reads, with `null` for a field that is absent or unreadable: that
+ * the note came at all says the report is not the whole run.
+ */
+const SLEEP_REPORT_WITHHELD: Model = {
+  name: "SleepReportWithheld",
+  extra: "allow",
+  fields: [
+    optional("lane_select_actions", { orNull: "int" }),
+    optional("reason", { orNull: "str" }),
+    optional("help", { orNull: "str" }),
+  ],
+};
+
+/** The {@link SLEEP_REPORT_WITHHELD} fields that read `null` when unreadable. */
+export const SLEEP_REPORT_WITHHELD_LENIENT_KEYS: readonly string[] = lenientKeys(SLEEP_REPORT_WITHHELD);
+
+/**
  * A `get_sleep_report` reply flattened as `getSleepReport` returns it (the
  * `report` block plus the envelope's paging keys), as Python's
  * `SleepReportDetail` reads it.
@@ -928,6 +959,9 @@ export const SLEEP_REPORT_DETAIL: Model = {
     optional("actions_has_more", "bool", false),
     optional("actions_next_cursor", nullable("str")),
     optional("note", nullable("str")),
+    // memory-cloud v0.213.0 (#3245), after `note` as in the server's
+    // envelope; left out when absent, so a report without it dumps as before.
+    whenSent("withheld", { orNone: SLEEP_REPORT_WITHHELD }),
   ],
 };
 
@@ -949,6 +983,13 @@ export const ROLLBACK_SUMMARY: Model = {
     ...["supersede_links_reversed", "supersede_links_kept", "supersede_candidates_restored"].map((key) =>
       whenSent(key, "int"),
     ),
+    // memory-cloud v0.213.0+ (#3245), in the server's documented order. Each
+    // is sent only when used. Fail-open (`null`): the rollback has already
+    // committed, so an unreadable counter must not hide its result.
+    ...[
+      "lane_picks_reversed", "lane_picks_kept", "lane_evictions_kept", "lane_questions_withdrawn",
+      "lane_questions_kept", "lane_answers_kept", "bundles_reverted", "bundles_kept",
+    ].map((key) => whenSent(key, { orNull: "int" })),
     optional("errors", listOf("str"), []),
   ],
 };
@@ -1213,13 +1254,8 @@ export const SERVICE_NOTICE: Model = {
   ],
 };
 
-/**
- * The {@link SERVICE_NOTICE} fields that read `null` when absent or
- * unreadable: those of an `orNull` kind.
- */
-export const SERVICE_NOTICE_LENIENT_KEYS: readonly string[] = SERVICE_NOTICE.fields
-  .filter((field) => typeof field.kind === "object" && "orNull" in field.kind)
-  .map((field) => field.key);
+/** The {@link SERVICE_NOTICE} fields that read `null` when absent or unreadable. */
+export const SERVICE_NOTICE_LENIENT_KEYS: readonly string[] = lenientKeys(SERVICE_NOTICE);
 
 /**
  * `bootstrap`'s `notices` block (memory-cloud v0.161.0+, #2762): a notice
@@ -1229,6 +1265,35 @@ export const SERVICE_NOTICE_LENIENT_KEYS: readonly string[] = SERVICE_NOTICE.fie
 export const SERVICE_NOTICES: Model = {
   name: "ServiceNotices",
   fields: [optional("provenance", nullable("str")), required("items", { readableList: SERVICE_NOTICE })],
+};
+
+/**
+ * One question of `bootstrap`'s `questions` block (memory-cloud v0.213.0+,
+ * #3245). The server counts a question delivered once it is in a reply, so,
+ * as with a notice, only its text is required and any other field that is
+ * absent or unreadable reads `null`.
+ */
+export const SLEEP_QUESTION: Model = {
+  name: "SleepQuestion",
+  fields: [
+    optional("memory_id", { orNull: "str" }),
+    required("question", "str"),
+    optional("about", { orNull: "str" }),
+    optional("expires_at", { orNull: "datetime" }),
+  ],
+};
+
+/** The {@link SLEEP_QUESTION} fields that read `null` when absent or unreadable. */
+export const SLEEP_QUESTION_LENIENT_KEYS: readonly string[] = lenientKeys(SLEEP_QUESTION);
+
+/**
+ * `bootstrap`'s `questions` block (memory-cloud v0.213.0+, #3245), read as
+ * {@link SERVICE_NOTICES} is, except that an unreadable `provenance` reads
+ * `null` rather than losing the questions.
+ */
+const SLEEP_QUESTIONS: Model = {
+  name: "SleepQuestions",
+  fields: [optional("provenance", { orNull: "str" }), required("items", { readableList: SLEEP_QUESTION })],
 };
 
 /** A `bootstrap` reply, as Python's `BootstrapResponse` reads it (dumped by alias). */
@@ -1241,6 +1306,9 @@ export const BOOTSTRAP_RESPONSE: Model = {
     // places it. Fail-open: unreadable is `null`; absent stays absent, so a
     // reply without it reads and dumps as before.
     whenSent("notices", { orNone: SERVICE_NOTICES }),
+    // memory-cloud v0.213.0+ (#3245), after `notices` as the server places
+    // it, and fail-open as `notices` is.
+    whenSent("questions", { orNone: SLEEP_QUESTIONS }),
     optional("format", nullable("str")),
     optional("degraded", "bool", false),
     optional("context", nullable({ model: CONTEXT_DETAIL })),

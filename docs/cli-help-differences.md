@@ -26,7 +26,7 @@ The audit test also checks that no registered command escapes this comparison.
 | `auth status` | Usage/description wording. |
 | `auth token` | Usage/description wording. |
 | `bootstrap` | option text, metavar, default wording, or switch grouping: `--notices off` (python-sdk#349, #181). |
-| `changes` | Usage/description wording, and option text: `--kinds TEXT` names `restored` outside `--session-id` / `--by-me` (memory-cloud#3216, #181). |
+| `changes` | Usage/description wording, and option text: `--kinds TEXT` names `restored` outside `--session-id` / `--by-me` (memory-cloud#3216, #181); `SINCE` and `--until TEXT` name the `'<N>d'` form (memory-cloud#3246). |
 | `context list` | Usage/description wording; option text, metavar, default wording, or switch grouping: `--workspace-id TEXT` (#154). |
 | `context search-config` | Usage/description wording; option text, metavar, default wording, or switch grouping: `--fusion [auto\|rrf\|weighted]` (#154), `--user-facts-lane`, `--no-user-facts-lane` (memory-cloud#3014), `--user-fact-mark [auto\|off]` (memory-cloud#3095, #166), `--rerank`, `--no-rerank`, `--content-chunks`, `--no-content-chunks`, `--rerank / --no-rerank`, `--content-chunks / --no-content-chunks`; `--llm-selector / --no-llm-selector` removed (memory-cloud#3077, #162). |
 | `context update` | option text, metavar, default wording, or switch grouping: `--lock`, `--unlock`, `--lock / --unlock`. |
@@ -139,7 +139,15 @@ exception fixture.
 
 `changes`' description and `--kinds` help name the `restored` kind, which
 memory-cloud v0.208.0 (#3216) lists outside `--session-id` / `--by-me` too;
-the page is fixed in the exception fixture.
+the page is fixed in the exception fixture. From memory-cloud v0.212.0
+(memory-cloud#3246) the description and `--until` also name `'<N>d'` (N days
+back), with the `changes 7d` example.
+
+The `--user-facts-lane` help of `context search-config` says two rows or the
+context's row cap (memory-cloud v0.212.0, memory-cloud#3245), and the
+`--notices off` help of `bootstrap` and the four `setup` pages says that it
+leaves out Sleep's questions too (memory-cloud v0.213.0). These pages are
+fixed in the exception fixture.
 
 `recall --verbosity minimal` and recall's `--max-chars` from 2000
 (memory-cloud v0.202.0, #178) are newer than the oracle: the `--verbosity`

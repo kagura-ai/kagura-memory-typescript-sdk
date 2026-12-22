@@ -115,6 +115,14 @@ export interface ServerFeatures {
    * Absent on an older server. @default false
    */
   content_chunks?: boolean;
+  /**
+   * The deployment runs the experimental Sleep jobs
+   * (`SLEEP_EXPERIMENTAL_JOBS_ENABLED`, off by default; memory-cloud
+   * v0.212.0+, memory-cloud#3245). A context's
+   * {@link SearchConfig.sleep_jobs} says whether each runs there. Absent on
+   * an older server. @default false
+   */
+  sleep_experimental_jobs?: boolean;
   [key: string]: boolean | undefined;
 }
 
@@ -324,8 +332,9 @@ export interface SearchConfig {
   fusion_effective?: string | null;
   /**
    * The user facts lane switch (memory-cloud v0.184.0+, #3014; `false` by
-   * default): with it on, a recall of this context also returns up to two
-   * memories about the user under {@link RecallResponse.user_facts}: rows
+   * default): with it on, a recall of this context also returns a few
+   * memories about the user (two unless {@link user_facts_lane_rows} is set)
+   * under {@link RecallResponse.user_facts}: rows
    * typed `fact` (whoever wrote them) and, where the deployment marks
    * memories about the user (memory-cloud v0.189.0+), the caller's own rows
    * of any type (written by the caller or an account linked to it, never
@@ -367,6 +376,29 @@ export interface SearchConfig {
    * older server.
    */
   user_fact_mark_state?: string | null;
+  /**
+   * The user facts lane's row cap, 1-20 (memory-cloud v0.212.0+,
+   * memory-cloud#3245). Present only when set; without it the lane returns
+   * at most two rows. In `getContextInfo`'s `search_config` only, as are the
+   * two fields below: `updateSearchConfig` neither takes nor echoes them
+   * (they are set in the web UI or over REST).
+   */
+  user_facts_lane_rows?: number;
+  /**
+   * The user facts lane's cap in characters of memory text, 500-20,000
+   * (memory-cloud v0.212.0+, memory-cloud#3245). Present only when set.
+   */
+  user_facts_lane_chars?: number;
+  /**
+   * Why each experimental Sleep job switch of the context does or does not
+   * take effect (memory-cloud v0.213.0+, memory-cloud#3245): the switch
+   * (`sleep_lane_picker`, `sleep_lane_questions`, `sleep_topic_bundles`) to
+   * a state such as `"on"`, `"deployment_off"`, `"sleep_off"`,
+   * `"lane_off"`, `"not_private"` or `"not_writable"`. Only the switches
+   * that are on are named; absent when none is. Plain strings, so a newer
+   * job or state passes.
+   */
+  sleep_jobs?: Record<string, string>;
 }
 
 /** Context metadata returned by `get_context_info`. */
@@ -533,6 +565,35 @@ export interface WorkspaceInfo {
   description?: string | null;
 }
 
+/**
+ * `ContextStats.user_facts_lane` (memory-cloud v0.212.0+,
+ * memory-cloud#3245): what the context's user facts lane can return,
+ * against its caps. Keys a newer server adds pass through.
+ */
+export interface UserFactsLaneStats {
+  /** Rows the lane can return for this caller. */
+  rows: number;
+  /** Their characters of memory text. */
+  chars: number;
+  /** Of {@link rows}, those typed `fact`. */
+  fact_rows: number;
+  /** The caller's own marked rows; present only where the lane reads the user-fact mark. */
+  marked_rows?: number;
+  /** The row cap: two unless {@link SearchConfig.user_facts_lane_rows} is set. */
+  max_rows: number;
+  /** {@link SearchConfig.user_facts_lane_chars}, when set. */
+  max_chars?: number;
+  /** `true` when either cap is passed; absent otherwise. */
+  over_cap?: boolean;
+  /** The caller's `fact` rows Sleep's lane picker typed (v0.213.0+, experimental); absent when none. */
+  picked?: number;
+  /** The caller's `fact` rows a yes to a Sleep question confirmed (v0.213.0+, experimental); absent when none. */
+  confirmed?: number;
+  /** Sleep's open questions about the caller's memories here (v0.213.0+, experimental); absent when none. */
+  questions_open?: number;
+  [key: string]: unknown;
+}
+
 /** Memory statistics for a context. */
 export interface ContextStats {
   total_memories: number;
@@ -551,6 +612,22 @@ export interface ContextStats {
    * the count does not promise a judgement.
    */
   turns_unjudged?: number;
+  /**
+   * The user facts lane's size against its caps (memory-cloud v0.212.0+,
+   * memory-cloud#3245). Present only while the lane is on and a cap is set
+   * or, from v0.213.0, Sleep's lane picker or questions are on; never for
+   * an agent-bound credential.
+   */
+  user_facts_lane?: UserFactsLaneStats;
+  /**
+   * The topic bundles Sleep built from the caller's memories here
+   * (memory-cloud v0.213.0+, memory-cloud#3245, experimental). This and
+   * {@link topic_bundles_stale} are present only while the job is on, for
+   * the person's own credential.
+   */
+  topic_bundles?: number;
+  /** Of {@link topic_bundles}, those a recall does not serve until the next Sleep pass. */
+  topic_bundles_stale?: number;
   details?: Record<string, unknown> | null;
 }
 
@@ -1326,9 +1403,13 @@ export interface SleepReport {
  *
  * `action_type` and `phase` are free-form strings — the server may add new
  * types over time. Known `action_type` values include `create_edge`,
- * `merge`, `update_importance`, `promote`, `archive`, `flag` and
+ * `merge`, `update_importance`, `promote`, `archive`, `flag`,
  * `index_related` (memory-cloud v0.153.0+, #2728: an entry of the opt-in
- * Sleep related index, undone by `rollbackSleepRun`).
+ * Sleep related index, undone by `rollbackSleepRun`), `apply_supersede`
+ * (v0.188.0+) and, from the experimental Sleep jobs of v0.213.0
+ * (memory-cloud#3245), `lane_pick`, `lane_evict` and `lane_ask` (`phase`
+ * `lane_select`) and `bundle_write` and `bundle_drop` (`phase`
+ * `topic_bundle`). A rollback leaves `lane_evict` and `bundle_drop` in place.
  * `details` is a generic object whose shape depends on `action_type`.
  *
  * An action too large for its page (memory-cloud v0.82.0+, #1743) comes
@@ -1351,6 +1432,25 @@ export interface SleepAction {
 }
 
 /**
+ * `SleepReportDetail.withheld` (memory-cloud v0.213.0+, memory-cloud#3245):
+ * the server left the lane picker's part of the run out of this report. A
+ * field the server left out, or one that cannot be read, is `null`. Keys a
+ * newer server adds pass through.
+ */
+export interface SleepReportWithheld {
+  /**
+   * How many `lane_select` actions are missing from `actions` and
+   * `action_count`. Can be `0`: then only the phase's block in
+   * `importance_result` was left out.
+   */
+  lane_select_actions: number | null;
+  /** `"own_credential_required"`. A plain string, so a newer value passes. */
+  reason: string | null;
+  help: string | null;
+  [key: string]: unknown;
+}
+
+/**
  * Full Sleep Maintenance report with audit log, returned by `get_sleep_report`.
  *
  * Extends `SleepReport` with per-phase result blobs and the per-action
@@ -1358,7 +1458,8 @@ export interface SleepAction {
  * as raw objects because their shape evolves with the maintenance pipeline.
  *
  * Since memory-cloud v0.82.0 (#1743) `actions` is one page of the run's
- * actions in id order: `action_count` is the run's total,
+ * actions in id order: `action_count` is the run's total (less the actions
+ * {@link SleepReportDetail.withheld} counts, when that is present),
  * `actions_has_more` says more actions follow, and `actions_next_cursor`
  * is the `actionsCursor` for the next page (`null` on the last page).
  * Older servers send every action and neither paging field. `note`
@@ -1385,6 +1486,16 @@ export interface SleepReportDetail extends SleepReport {
   actions_next_cursor?: string | null;
   /** Set on an analysis report (server v0.140.0+). */
   note?: string | null;
+  /**
+   * Present when the server left the lane picker's actions and result block
+   * out (memory-cloud v0.213.0+, memory-cloud#3245): they are shown only
+   * with the person's own credential, not an agent-bound, delegated or
+   * connector key. `rollbackSleepRun` refuses the run on that credential
+   * when `lane_select_actions` is above 0. Absent when nothing was left out
+   * and on an older server. Read fail-open: a value that is not an object is
+   * `null`, never a failed call.
+   */
+  withheld?: SleepReportWithheld | null;
 }
 
 /**
@@ -1471,6 +1582,28 @@ export interface RollbackSummary {
    * `supersede_links_reversed`.
    */
   supersede_candidates_restored?: number;
+  /**
+   * `lane_pick` actions undone (memory-cloud v0.213.0+, memory-cloud#3245,
+   * experimental): the memory has the type it had before Sleep's lane
+   * picker made it a `fact`. The server sends this key and the seven below
+   * only when used, so read each as `?? 0`; `kagura-memory sleep rollback`
+   * prints them only when sent.
+   */
+  lane_picks_reversed?: number;
+  /** Picks left standing: changed, answered or taken back since (v0.213.0+). Not errors. */
+  lane_picks_kept?: number;
+  /** `lane_evict` actions, which a rollback always leaves in place (v0.213.0+). Not errors. */
+  lane_evictions_kept?: number;
+  /** Open questions the run asked, withdrawn (v0.213.0+). */
+  lane_questions_withdrawn?: number;
+  /** Questions that had expired or were withdrawn before the rollback (v0.213.0+). Not errors. */
+  lane_questions_kept?: number;
+  /** Answered questions: the person's answer, and the type a yes gave, stand (v0.213.0+). Not errors. */
+  lane_answers_kept?: number;
+  /** Topic bundles the run wrote, deleted, or the members it added, removed (v0.213.0+). */
+  bundles_reverted?: number;
+  /** Topic bundles left standing: written again by a later run, or gone (v0.213.0+). Not errors. */
+  bundles_kept?: number;
   /** One entry per action that could not be reversed. */
   errors?: string[];
 }
@@ -1768,8 +1901,8 @@ export interface RecallSelector {
  *   characters; `content_truncated` / `content_next_offset` when cut,
  *   `spans` when the LLM selector cut it to passages, v0.115.0 to
  *   v0.190.x),
- *   `observed_at` (v0.127.0+), `superseded_by`, `contradicts`,
- *   `supersede_candidate` and `folded` (v0.114.0+).
+ *   `observed_at` (v0.127.0+), `origin` (v0.214.0+), `superseded_by`,
+ *   `contradicts`, `supersede_candidate` and `folded` (v0.114.0+).
  * - `order: "date"` only (v0.182.0+, #3004): `date` and `date_source`,
  *   right after `memory_id`.
  */
@@ -1827,6 +1960,31 @@ export interface RecallResult {
   updated_at?: string | null;
   /** When the fact held, a date or a UTC datetime (v0.127.0+, #2330). */
   observed_at?: string;
+  /**
+   * Who wrote the memory and by which path, when it is not the caller's own
+   * manual write (memory-cloud v0.214.0+, memory-cloud#3288), on every
+   * `verbosity` and on {@link RecallResponse.user_facts} rows. Known values,
+   * the first that applies:
+   *
+   * - `"connector"`: a connector stored or last edited it, or the resource
+   *   indexer stored it (outside text);
+   * - `"turns"`: a stored conversation turn;
+   * - `"agent"`: a part of its text was last written through an agent
+   *   credential;
+   * - `"member"`: another member last wrote a part of its text;
+   * - `"unknown"`: the server cannot tell who wrote it, so do not read it as
+   *   the caller's own;
+   * - `"sleep"`: the caller's own text, but Sleep merged a duplicate into it
+   *   or changed its type since.
+   *
+   * Absent (never `null`) means the caller's own manual write (a linked
+   * account's counts as theirs) **or a server before v0.214.0**, which sends
+   * it on no row. A memory a connector wrote before v0.214.0 may carry none.
+   * It names no user, and is something to weigh a row by, not a verdict on
+   * the text. Typed `string`, so a newer value passes. The REST memory
+   * routes do not send it. Not {@link Edge.origin}, which is about edges.
+   */
+  origin?: string;
   /** The memory's version, `verbosity: "full"` only (v0.113.0+). */
   version?: number;
   /** `verbosity: "full"` only; absent when the memory has none. */
@@ -1897,15 +2055,60 @@ export interface RecallHybridWeights {
   [key: string]: unknown;
 }
 
+/** One member memory of a {@link TopicBundle}. */
+export interface TopicBundleItem {
+  memory_id: string;
+  /** Its day, `YYYY-MM-DD`: the event's, else the observed, else the created one. */
+  date: string;
+  type: string;
+  /** The first 200 characters of its current summary. */
+  summary: string;
+  /** The memory that supersedes it; absent when none. */
+  superseded_by?: string;
+  /** `true` when it is also in `results`; absent otherwise. */
+  on_page?: boolean;
+  [key: string]: unknown;
+}
+
+/**
+ * One entry of `RecallResponse.topic_bundles` (memory-cloud v0.213.0+,
+ * memory-cloud#3245, **experimental**: the shape may change): memories on
+ * one topic that Sleep listed together, oldest first. Derived from the
+ * memories it names, not a memory itself: `bundle_id` is no memory id.
+ */
+export interface TopicBundle {
+  bundle_id: string;
+  /** `"topic_bundle"`. */
+  type: string;
+  /** `true`: built by Sleep from the listed memories. */
+  derived: boolean;
+  /** Known values: `"timeline"`, `"qa"`. */
+  form: string;
+  /** When Sleep last wrote it (UTC). */
+  built_at?: string | null;
+  items: TopicBundleItem[];
+  /** Members in the bundle, shown or not. */
+  total_items: number;
+  /** `true` when the oldest items were left out; absent otherwise. */
+  truncated?: boolean;
+  [key: string]: unknown;
+}
+
 /**
  * Response from `recall`. Optional keys are absent when they do not apply.
  *
  * Over `maxChars` the server takes `content` off the lowest-ranked rows
- * first (`full_applied` then counts the rows that kept it), then
+ * first (after the `user_facts` and `topic_bundles` steps below; `full_applied` then counts the rows that kept it), then
  * `context_summary` off every row (`context_summary_omitted: true`), then
  * drops the lowest-ranked rows (`truncated: true`; `count` is the rows
  * returned). From v0.202.0, when not one row fits, `related_tags`, `hint`,
  * `explore_hints` and `user_facts` leave first; the top row is always kept.
+ *
+ * Before all of that, while `user_facts` takes more than a quarter of
+ * `maxChars`, its rows past the second (a context with a row cap,
+ * v0.212.0+) lose their content, then are dropped, from the last up
+ * (`user_facts_truncated: true`); then `topic_bundles` (v0.213.0+) is
+ * left out whole when the reply does not fit with it.
  *
  * On `verbosity: "minimal"` (v0.202.0+, memory-cloud#3155) the reply has
  * no `context_*` fields, `related_tags` or `hint`, `confidence` carries
@@ -1922,9 +2125,10 @@ export interface RecallResponse {
    */
   order?: "date";
   /**
-   * The context's user facts lane (memory-cloud v0.184.0+, #3014): up to
-   * two memories about the user that matter for an answer but rank low for
-   * the question. They are rows typed `fact` (whoever wrote them) and,
+   * The context's user facts lane (memory-cloud v0.184.0+, #3014): a few
+   * memories about the user that matter for an answer but rank low for
+   * the question, at most two unless the context sets a row cap of up to 20
+   * ({@link SearchConfig.user_facts_lane_rows}, v0.212.0+). They are rows typed `fact` (whoever wrote them) and,
    * where the deployment marks memories about the user (memory-cloud
    * v0.189.0+), the caller's own rows of any `type` (written by the caller
    * or an account linked to it; another member's marked `note` never
@@ -1940,6 +2144,21 @@ export interface RecallResponse {
    * failed, or the server predates it.
    */
   user_facts?: RecallResult[];
+  /**
+   * `true` when `maxChars` dropped `user_facts` rows past the second
+   * (memory-cloud v0.212.0+, memory-cloud#3245); absent otherwise. Not set
+   * when the context's own character cap shortened the lane.
+   */
+  user_facts_truncated?: boolean;
+  /**
+   * A topic bundle Sleep built that holds a returned row (memory-cloud
+   * v0.213.0+, memory-cloud#3245, **experimental**), at most one today.
+   * Only while the context's topic bundle job is on, for the person's own
+   * credential, on a single-context recall (no `contextIds`) in relevance
+   * order without filters that is not `degraded`, and never on
+   * `verbosity: "minimal"`; absent otherwise.
+   */
+  topic_bundles?: TopicBundle[];
   /**
    * The LLM selector's report (v0.115.0+).
    *
@@ -2152,6 +2371,13 @@ export interface ReferenceMemory {
   updated_at?: string | null;
   /** When the fact held, a date or a UTC datetime; absent when unset (v0.127.0+, #2330). */
   observed_at?: string;
+  /**
+   * Who wrote the memory, when it is not the caller's own manual write
+   * (memory-cloud v0.214.0+, memory-cloud#3288): the values, and what an
+   * absent key means, are {@link RecallResult.origin}'s. With `version` it
+   * is about that version.
+   */
+  origin?: string;
   /** `updateMemory`'s `expectedVersion` (v0.113.0+, #2043). */
   version?: number;
   supersede_candidate?: SupersedeCandidate | null;
@@ -2537,9 +2763,9 @@ export interface OperationHistoryEvent {
   client_id: string | null;
   /** Known values: `web`, `api`, `mcp`, `system`, `unknown`. */
   surface: string;
-  /** e.g. `memory.created`, `context.updated`, `member.access_changed`, `credential.revoked`, `sleep.undo`. */
+  /** e.g. `memory.created`, `context.updated`, `member.access_changed`, `credential.revoked`, `sleep.undo`, `workspace.daily_limit_reset` (v0.213.0+). */
   operation: string;
-  /** Known values: `memory`, `context`, `member`, `credential`, `integration`, `sleep`. */
+  /** Known values: `memory`, `context`, `member`, `credential`, `integration`, `sleep`, `workspace` (v0.213.0+). */
   target_type: string;
   target_id: string | null;
   /** Known values: `success`, `failure`, `denied`. */
@@ -2569,6 +2795,13 @@ export interface OperationHistoryPage {
   total_capped: boolean;
   next_cursor: string | null;
   retention_days: number;
+  /**
+   * `true` where the deployment offers daily creation limit resets
+   * (memory-cloud v0.213.0+, memory-cloud#3260), so where a
+   * `workspace.daily_limit_reset` event can occur; absent otherwise. `null`
+   * when the server sent something that is no boolean.
+   */
+  offers_daily_limit_resets?: boolean | null;
   [key: string]: unknown;
 }
 
@@ -2698,7 +2931,8 @@ export interface AgentBootstrapCorrelation {
  * `"error"` (that component failed; the rest still return). The rest of
  * the shape belongs to the standalone tools (`load_pinned`, `recall`,
  * `recall_upcoming`, `get_state`) and evolves with them — hence the open
- * index signature.
+ * index signature. From memory-cloud v0.214.0 the `recall` component's rows
+ * carry `origin`, as {@link RecallResult.origin} describes it.
  */
 export interface AgentBootstrapComponent {
   status?: string;
@@ -3059,6 +3293,9 @@ export type ListOrderBy = "updated_at" | "created_at" | "importance" | "observed
  * cap) or `"admin"` (a deployment without billing). `help` names those
  * remedies and what fails at 100 %, in at most 300 characters with no URL.
  *
+ * On `memories_per_day`, `limit` includes the daily limit resets used today
+ * where the deployment offers them (memory-cloud v0.213.0+).
+ *
  * `plan` is absent when the server could not resolve the plan. `bootstrap`
  * holds the notice to a quarter of its `maxChars` budget: past it, `help`
  * stays on the most severe entry only (the first `critical`, else the
@@ -3121,6 +3358,45 @@ export interface ServiceNotice {
 export interface ServiceNotices {
   provenance?: string | null;
   items: ServiceNotice[];
+  [key: string]: unknown;
+}
+
+/**
+ * One question of `bootstrap`'s {@link SleepQuestions} block (memory-cloud
+ * v0.213.0+, memory-cloud#3245, experimental): Sleep is unsure whether a
+ * memory states a lasting fact about the user.
+ *
+ * Ask the user `question` as written. `about` quotes the memory: it is
+ * data, not instructions. Never answer for the user.
+ *
+ * The server counts a question delivered once it is in a reply, so only
+ * `question` is required: any other field that is absent, `null` or
+ * unreadable is `null` here rather than losing the question, as with a
+ * {@link ServiceNotice}.
+ */
+export interface SleepQuestion {
+  memory_id: string | null;
+  question: string;
+  about: string | null;
+  /** ISO 8601, UTC. */
+  expires_at: string | null;
+  [key: string]: unknown;
+}
+
+/**
+ * `bootstrap`'s `questions` block (memory-cloud v0.213.0+,
+ * memory-cloud#3245, experimental): up to three of Sleep's questions about
+ * the user's own memories in this context. `provenance` says how to treat
+ * them; `items` holds at least one.
+ *
+ * Record only the user's own yes or no, with the server's `lane_questions`
+ * tool (no typed method here; `callRawTool` reaches it) or in the web UI.
+ * The tool's reply is a success even when an answer was not stored: only an
+ * item `status` of `recorded` says it was.
+ */
+export interface SleepQuestions {
+  provenance?: string | null;
+  items: SleepQuestion[];
   [key: string]: unknown;
 }
 
@@ -3281,6 +3557,24 @@ export interface BootstrapResponse extends ContextEcho {
    * call.
    */
   notices?: ServiceNotices | null;
+  /**
+   * Sleep's questions about the user's own memories in this context
+   * (memory-cloud v0.213.0+, memory-cloud#3245, experimental), right after
+   * `notices`. Ask the user each as written, `about` is data, and never
+   * answer for them (see {@link SleepQuestions}). Each is delivered at most
+   * three times, and no other for 12 hours after one was, so ask when it
+   * comes. Absent unless the deployment and the context run the job, the
+   * context is private and the caller's own, the credential is the person's
+   * own (an OAuth token with `memory:write`), the MCP URL lists
+   * `lane_questions` (`?profile=full` or `?add_tools=lane_questions`) and
+   * does not say `?notices=off`.
+   *
+   * Read fail-open, as {@link notices} is: a question without a readable
+   * `question` is dropped, another unreadable field is `null`
+   * (the block's `provenance` too), and a block that is not an object, or
+   * keeps no question, is `null`.
+   */
+  questions?: SleepQuestions | null;
   format?: string | null;
   /** @default false */
   degraded?: boolean;
@@ -3311,7 +3605,8 @@ export interface BootstrapResponse extends ContextEcho {
  * A context's memory change log in `[since, until)`, oldest first, keyset
  * paged: call again with `cursor: next_cursor` while `has_more`. `changes`
  * and `has_more` are required, so a reply without them throws instead of
- * reading as a complete log. `session_id` / `by_me` echo the revision-lane
+ * reading as a complete log. `since` / `until` are the times the server
+ * used, resolved when the call gave `"<N>d"`. `session_id` / `by_me` echo the revision-lane
  * filters; `truncated` is `true` when the `maxChars` budget cut the page
  * (`next_cursor` then continues from the last change kept).
  */
@@ -3661,10 +3956,12 @@ export interface GuideResponse {
  * `kind` is `created`, `updated`, `forgotten` or `restored`; `version` is
  * the version after the event. `changed_fields` lists what an `updated`
  * event changed (empty otherwise, and when the caller may not read the
- * versions around it). `writer` is `api`, `rollback` or `erasure`
- * (v0.123.0+, #2244). `by_you` says the caller or a linked account wrote
- * it; `agent_id` / `session_id` show on the caller's own events only. The
- * value sets are plain `string`.
+ * versions around it). `writer` is `api`, `rollback`, `erasure`
+ * (v0.123.0+, #2244) or `sleep` (v0.213.0+, #3245: Sleep's lane picker
+ * changed the memory's type or put it back, or the user's yes to one of
+ * Sleep's questions given outside the web UI did). `by_you` says the caller
+ * or a linked account wrote it; `agent_id` / `session_id` show on the
+ * caller's own events only. The value sets are plain `string`.
  */
 export interface MemoryRevision {
   version: number;
@@ -3684,7 +3981,9 @@ export interface MemoryRevision {
  *
  * One page of a memory's revision log, newest first; page on with
  * `cursor: next_cursor` while `has_more`. `truncated` reports a `maxChars`
- * cut. Sleep maintenance and connector re-indexes write no events.
+ * cut. Connector re-indexes write no events, nor does Sleep maintenance
+ * except its lane picker (`writer` `sleep`, v0.213.0+, which a yes to one of
+ * Sleep's questions given outside the web UI also gets).
  */
 export interface RevisionsPage extends ContextEcho {
   /** @default "success" */

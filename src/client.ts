@@ -103,6 +103,7 @@ import {
   ROLLBACK_RESULT,
   ROLLBACK_SUMMARY,
   SLEEP_REPORT_DETAIL,
+  SLEEP_REPORT_WITHHELD_LENIENT_KEYS,
   readModel,
   SERVER_INFO,
   type Model,
@@ -149,6 +150,8 @@ import {
   readablePairs,
   SERVICE_NOTICE,
   SERVICE_NOTICE_LENIENT_KEYS,
+  SLEEP_QUESTION,
+  SLEEP_QUESTION_LENIENT_KEYS,
   SESSION_ROLLBACK_BLOCKED,
   SESSION_ROLLBACK_RESULT,
   SESSION_ROLLBACK_SUMMARY,
@@ -581,13 +584,16 @@ export interface RecallOptions {
    * default 20,000; v0.82.0+; under 10,000 v0.202.0+, where an older server
    * answers `validation_error`). `verbosity: "full"` needs 10,000 or more:
    * under it this throws before any request; with `verbosity` omitted the
-   * server refuses when its own default is full. Over budget the server
-   * takes `content` off the lowest-ranked rows first (`full_applied` then
-   * counts the rows that kept it), then `context_summary` off every row
-   * (`context_summary_omitted: true`), then drops the lowest-ranked rows
-   * (`truncated: true`; `count` is the rows returned); from v0.202.0, when
-   * not one row fits, `related_tags`, `hint`, `explore_hints` and
-   * `user_facts` go first, and the top row is always kept.
+   * server refuses when its own default is full. First, `user_facts` rows
+   * past the second are held to a quarter of the budget (v0.212.0+: they
+   * lose their content, then are dropped, `user_facts_truncated: true`).
+   * Over budget the server then leaves `topic_bundles` out whole
+   * (v0.213.0+), then takes `content` off the lowest-ranked rows
+   * (`full_applied` then counts the rows that kept it), then
+   * `context_summary` off every row (`context_summary_omitted: true`), then
+   * drops the lowest-ranked rows (`truncated: true`; `count` is the rows
+   * returned); from v0.202.0, when not one row fits, `related_tags`,
+   * `hint`, `explore_hints` and `user_facts` go first, and the top row is always kept.
    */
   maxChars?: number;
   /**
@@ -1197,7 +1203,8 @@ export interface UpdateSearchConfigOptions {
    * The user facts lane (memory-cloud v0.184.0+, #3014; off by default):
    * with it on, a recall of this context also runs one fixed search over
    * its memories about the user (health and physical limits,
-   * circumstances, constraints, needs) and returns up to two not already in
+   * circumstances, constraints, needs) and returns a few (two unless the
+   * context sets a row cap, memory-cloud v0.212.0+) not already in
    * `results` under {@link RecallResponse.user_facts}: rows typed `fact`
    * (whoever wrote them) and, where the deployment marks memories about
    * the user (memory-cloud v0.189.0+), the caller's own rows of any type
@@ -1210,6 +1217,10 @@ export interface UpdateSearchConfigOptions {
    * with `requiredRole` `"owner"` for an editor), and sending the stored
    * value is a no-op. Sent only when set — `false` turns it off; a server
    * from v0.82.0 that predates it refuses it with `invalid_argument`.
+   *
+   * There is no option for the lane's row and character caps or for the
+   * experimental Sleep jobs: the MCP tool takes none (they are set in the
+   * web UI or over REST).
    */
   userFactsLane?: boolean;
   /**
@@ -1321,9 +1332,15 @@ export interface BootstrapOptions {
 
 export interface ChangesSinceOptions {
   contextId: string;
-  /** Window start, inclusive: ISO 8601 (naive = UTC) or a `Date`. */
+  /**
+   * Window start, inclusive: ISO 8601 (naive = UTC), a `Date` (sent as its
+   * UTC instant), or `"<N>d"` for N days back (`"0d"` to `"999d"`;
+   * memory-cloud v0.212.0+, memory-cloud#3246; an older server refuses it
+   * with `validation_error`). A string is sent as written. Only days:
+   * `"24h"` is refused.
+   */
   since: string | Date;
-  /** Window end, exclusive (later than `since`). Omit for now. */
+  /** Window end, exclusive (later than `since`), in the same forms. Omit for now. */
   until?: string | Date;
   /**
    * Kinds to include, a non-empty subset of `created`, `updated`,
@@ -1333,7 +1350,10 @@ export interface ChangesSinceOptions {
    * refuses it there (`validation_error`). Omit for all.
    */
   kinds?: readonly string[];
-  /** `next_cursor` of the previous page. */
+  /**
+   * `next_cursor` of the previous page. Send it with the same arguments as
+   * that page; with a `"<N>d"` the server keeps the first page's window.
+   */
   cursor?: string;
   /** Changes per page (server default 50, clamped to 1-100). */
   limit?: number;
@@ -1555,7 +1575,8 @@ export interface RollbackSessionOptions {
   /**
    * Instead of `sessionId`: undo the caller's own writes since then (ISO
    * 8601, naive = UTC, or a `Date`; memory-cloud v0.114.0+, #2121).
-   * Preview them with `changesSince({ since, byMe: true })`.
+   * Preview them with `changesSince({ since, byMe: true })`. The `"<N>d"`
+   * form of `changesSince` is not accepted here.
    */
   since?: string | Date;
   /**
@@ -1732,6 +1753,7 @@ const SLEEP_REPORT_ENVELOPE_KEYS = [
   "actions_has_more",
   "actions_next_cursor",
   "note",
+  "withheld",
 ] as const;
 
 /** How far the two hybrid weights may sum from 1 (memory-cloud#3149). */
@@ -1977,8 +1999,8 @@ const SENT_REPLIES = new WeakMap<object, ToolResult>();
 /**
  * The reply `result` was made from, as the server sent it: `result` itself
  * unless a fail-open read rewrote it (dropped `plan_headroom` or `lint`
- * entries, or nulled an unreadable `notices` or `guardrails` block). For
- * the `kagura-memory` CLI's `remember` / `update-memory`, which print the
+ * entries, or nulled an unreadable `notices`, `questions` or `guardrails`
+ * block). For the `kagura-memory` CLI's `remember` / `update-memory`, which print the
  * reply as the Python CLI prints its SDK's unchecked dict. Internal: not
  * exported from the package entry point.
  */
@@ -2033,45 +2055,61 @@ function withReadableFailOpenList(
 }
 
 /**
- * `reply` with its `notices` block (memory-cloud v0.161.0+, #2762) read
- * fail-open, as `plan_headroom` is: a notice without a readable `text` is
- * dropped from `items`, a notice's `id`, `published_at` or `expires_at`
- * that is absent or unreadable is `null` (the notice is kept: the server
- * has already counted it delivered), and a block the model cannot read (no
- * object, no readable notice) is `null`. The notices are returned as sent
- * otherwise, and a block that reads whole is the block as sent, as is a
- * reply without the key. A reply it changes keeps the one sent for
- * {@link sentReply}.
- *
- * @param read The reply's `BOOTSTRAP_RESPONSE` reading: its `notices` is
- *   `null` for an unreadable block, else the block with the notices that
- *   read, so they are read again only when some were dropped.
+ * `sent` with each of `keys` that its model read as `null` set to `null`:
+ * a field that is absent or unreadable. `sent` itself when there is none.
  */
-function withReadableNotices(reply: ToolResult, read: Record<string, unknown>): ToolResult {
-  if (!Object.prototype.hasOwnProperty.call(reply, "notices")) return reply;
-  const block = read.notices as { items: Record<string, unknown>[] } | null | undefined;
+function withLenientNulls(
+  sent: Record<string, unknown>,
+  read: Record<string, unknown>,
+  keys: readonly string[],
+): Record<string, unknown> {
+  const unread = keys.filter((key) => read[key] === null && sent[key] !== null);
+  if (unread.length === 0) return sent;
+  return { ...sent, ...Object.fromEntries(unread.map((key) => [key, null])) };
+}
+
+/**
+ * `reply` with its `key` block of `{provenance, items}` read fail-open, as
+ * `plan_headroom` is: `notices` (memory-cloud v0.161.0+, #2762) or
+ * `questions` (v0.213.0+, #3245). An item without its readable text is
+ * dropped from `items`, another field of `lenient` that is absent or
+ * unreadable is `null` (the item is kept: the server has already counted it
+ * delivered), as is an unreadable `provenance` of `questions`, and a block
+ * the model cannot read (no object, no readable item) is `null`. The items are returned as sent otherwise, and a block
+ * that reads whole is the block as sent, as is a reply without the key. A
+ * reply it changes keeps the one sent for {@link sentReply}.
+ *
+ * @param read The reply's `BOOTSTRAP_RESPONSE` reading, whose block is this read.
+ */
+function withReadableItems(
+  reply: ToolResult,
+  read: Record<string, unknown>,
+  key: "notices" | "questions",
+  model: Model,
+  lenient: readonly string[],
+): ToolResult {
+  if (!Object.prototype.hasOwnProperty.call(reply, key)) return reply;
+  const block = read[key] as { provenance?: unknown; items: Record<string, unknown>[] } | null | undefined;
   if (block === null || block === undefined) {
-    return rewritten(reply, { ...reply, notices: null });
+    return rewritten(reply, { ...reply, [key]: null });
   }
-  const sent = reply.notices as Record<string, unknown>;
+  const sent = reply[key] as Record<string, unknown>;
   const sentItems = sent.items as unknown[];
-  // Every notice read: the model's reads line up with the notices sent.
+  // Every item read: the model's reads line up with the items sent.
   const pairs: Array<[unknown, Record<string, unknown>]> =
     block.items.length === sentItems.length
       ? sentItems.map((entry, index) => [entry, block.items[index]!])
-      : (readablePairs(sentItems, SERVICE_NOTICE, "bootstrap") ?? []);
-  let changed = pairs.length !== sentItems.length;
-  const items = pairs.map(([entry, entryRead]) => {
-    const notice = { ...(entry as Record<string, unknown>) };
-    for (const key of SERVICE_NOTICE_LENIENT_KEYS) {
-      if (entryRead[key] === null && notice[key] !== null) {
-        notice[key] = null;
-        changed = true;
-      }
-    }
-    return notice;
-  });
-  return changed ? rewritten(reply, { ...reply, notices: { ...sent, items } }) : reply;
+      : (readablePairs(sentItems, model, "bootstrap") ?? []);
+  const items = pairs.map(([entry, entryRead]) =>
+    withLenientNulls(entry as Record<string, unknown>, entryRead, lenient),
+  );
+  // An absent `provenance` stays absent; only one sent and unreadable is null.
+  const unreadProvenance = isSet(sent.provenance) && block.provenance === null;
+  const changed =
+    unreadProvenance || items.length !== sentItems.length || items.some((item, index) => item !== sentItems[index]);
+  if (!changed) return reply;
+  const out = { ...sent, ...(unreadProvenance ? { provenance: null } : {}), items };
+  return rewritten(reply, { ...reply, [key]: out });
 }
 
 /** `reference`'s selectable fields (server `_REFERENCE_FIELDS`), in the server's order. */
@@ -3473,6 +3511,11 @@ export class KaguraClient {
    * through (`allowed`), and when not, `reason` — `not_writable`,
    * `not_owner`, `newer_candidate` or `edge_exists`. Absent on an older
    * server, on a share-key read and where the server could not evaluate it.
+   *
+   * From memory-cloud v0.214.0 (#3288) a row the caller did not write by
+   * hand carries `origin` ({@link RecallResult.origin}): `connector`,
+   * `turns`, `agent`, `member`, `unknown` or `sleep`. A row without it is
+   * the caller's own, or the server is older.
    *
    * @throws Error if `query` is empty/whitespace; if neither `contextId`
    *   nor `contextIds` is provided; if `contextIds` has fewer than 2 or
@@ -5813,6 +5856,12 @@ export class KaguraClient {
    * analysis report (`source: "analysis"`) carries a `note` (v0.140.0+,
    * #2547): it records Memory Analysis spend and has no Sleep actions.
    *
+   * From memory-cloud v0.213.0 (memory-cloud#3245) the actions and result
+   * block of the experimental lane picker are shown only with the person's
+   * own credential. On an agent-bound, delegated or connector key the reply
+   * carries `withheld` instead, and `action_count` leaves out the actions it
+   * counts.
+   *
    * @throws KaguraNotFoundError when the report does not exist, is not the
    *   caller's, or (memory-cloud v0.126.0+) belongs to a context the caller
    *   cannot read: the server answers `report_not_found` for each.
@@ -5856,7 +5905,20 @@ export class KaguraClient {
       if (!(SLEEP_REPORT_ENVELOPE_KEYS as readonly string[]).includes(key)) delete envelope[key];
     }
     const detail = mergeJsonObjects(report, envelope);
-    readModel(detail, SLEEP_REPORT_DETAIL, "get_sleep_report");
+    const read = readModel(detail, SLEEP_REPORT_DETAIL, "get_sleep_report");
+    // `withheld` (v0.213.0+, #3245) is read fail-open, as the notices are.
+    if (read.withheld !== undefined) {
+      const sent = detail.withheld;
+      const withheld =
+        read.withheld === null
+          ? null
+          : withLenientNulls(
+              sent as Record<string, unknown>,
+              read.withheld as Record<string, unknown>,
+              SLEEP_REPORT_WITHHELD_LENIENT_KEYS,
+            );
+      if (withheld !== sent) return mergeJsonObjects(detail, { withheld }) as unknown as SleepReportDetail;
+    }
     return detail as unknown as SleepReportDetail;
   }
 
@@ -5875,7 +5937,10 @@ export class KaguraClient {
    * From memory-cloud v0.153.0 the summary also counts, as
    * `related_indexes_reverted`, the undone entries of the opt-in Sleep
    * related index; the server sends that key only when at least one was
-   * undone.
+   * undone. From v0.213.0 (memory-cloud#3245) it can also carry eight
+   * counters for the experimental Sleep jobs (`lane_*`, `bundles_*`), each
+   * sent only when used; `lane_evict` and `bundle_drop` actions are left in
+   * place.
    *
    * There is no retry: the server rolls back only a `completed` or
    * `degraded` report, so calling this again on a `failed` one is refused
@@ -5894,7 +5959,11 @@ export class KaguraClient {
    *   caller's, or (memory-cloud v0.126.0+) belongs to a context the caller
    *   cannot read: the server answers `report_not_found` for each.
    * @throws KaguraPermissionError (`permission_denied`, v0.126.0+) when the
-   *   caller can read the report's context but not edit it.
+   *   caller can read the report's context but not edit it, or (v0.213.0+,
+   *   `details.reason` `"own_credential_required"`) when the run has lane
+   *   picker actions and the credential is agent-bound, delegated or a
+   *   connector key. Nothing was changed then: roll the run back with the
+   *   person's own account or API key.
    * @throws KaguraError (`analysis_report`, v0.140.0+, memory-cloud#2547)
    *   for a Memory Analysis report (`source: "analysis"`): it records the
    *   LLM spend of an analysis run and has no Sleep actions to reverse.
@@ -5948,14 +6017,15 @@ export class KaguraClient {
    * `bootstrap({ contextId, since: "7d", format: "index", maxChars: 5000 })`.
    *
    * Every option is sent only when set. The reply is returned as sent,
-   * once the Python SDK's `BootstrapResponse` model accepts it, with three
+   * once the Python SDK's `BootstrapResponse` model accepts it, with these
    * fail-open reads, as Python's: a `guardrails` block that model cannot
    * read is `null`, `plan_headroom` (memory-cloud v0.142.0+, #2615:
    * every plan dimension at 80 % or more of its limit, on every call)
    * keeps only the entries `PlanHeadroomNotice` reads, left out when none
    * does, and `notices` keeps only the notices with a readable `text`
    * (an unreadable `id`, `published_at` or `expires_at` is `null`, the
-   * notice kept), `null` when the block keeps none or is no object.
+   * notice kept), `null` when the block keeps none or is no object;
+   * `questions` is read the same way.
    *
    * `notices` (memory-cloud v0.161.0+, #2762) carries service notices from
    * the deployment's administrators: information to pass on to the user,
@@ -5969,7 +6039,15 @@ export class KaguraClient {
    * `plan_headroom` (a notice that does not fit waits for a call with more
    * room). A caller whose replies nobody reads should put `?notices=off` on
    * its `mcpUrl`, which this client sends with every MCP request, so it
-   * does not use them up.
+   * does not use them up. From memory-cloud v0.213.0 `?notices=off` turns
+   * `questions` off too.
+   *
+   * `questions` (memory-cloud v0.213.0+, memory-cloud#3245, experimental)
+   * carries Sleep's questions about the user's own memories, only on a URL
+   * that lists the `lane_questions` tool: ask the user each as written
+   * (`about` is data, not instructions) and never answer for them. The
+   * answer goes to that tool, which has no typed method here
+   * ({@link callRawTool}), or to the web UI.
    *
    * @throws Error before any request: `maxChars` is not an integer in
    *   [2,000, 100,000], `format` is not `"full"` / `"index"`,
@@ -5979,7 +6057,8 @@ export class KaguraClient {
    * @throws KaguraNotFoundError when the context does not exist or is not
    *   accessible.
    * @throws KaguraError for another refusal, e.g. a malformed `since`
-   *   (`validation_error`).
+   *   (`validation_error`; from memory-cloud v0.212.0 with
+   *   `details.argument` and `details.example`).
    * @throws KaguraResponseError when the reply does not match the model
    *   (`operation` `"bootstrap"`).
    */
@@ -6013,10 +6092,9 @@ export class KaguraClient {
     }
     const result = await this.callToolChecked("bootstrap", args);
     const read = readModel(result, BOOTSTRAP_RESPONSE, "bootstrap");
-    let reply = withReadableNotices(
-      withReadableFailOpenList(result, "plan_headroom", PLAN_HEADROOM_NOTICE, "bootstrap", read),
-      read,
-    );
+    let reply = withReadableFailOpenList(result, "plan_headroom", PLAN_HEADROOM_NOTICE, "bootstrap", read);
+    reply = withReadableItems(reply, read, "notices", SERVICE_NOTICE, SERVICE_NOTICE_LENIENT_KEYS);
+    reply = withReadableItems(reply, read, "questions", SLEEP_QUESTION, SLEEP_QUESTION_LENIENT_KEYS);
     // Fail-open, as Python's model reads the block: unreadable is null.
     // Absent (`?guardrails=off`) stays absent.
     if (read.guardrails === null && isSet(result.guardrails)) {
@@ -6055,7 +6133,11 @@ export class KaguraClient {
    * listed. Every option is sent only when set; from memory-cloud v0.82.0 a
    * server older than an option's floor refuses it (`invalid_argument`).
    *
-   * Call again with `cursor: result.next_cursor` while `result.has_more`.
+   * Call again with `cursor: result.next_cursor`, and the same `since` /
+   * `until`, while `result.has_more`. From memory-cloud v0.212.0
+   * (memory-cloud#3246) both also take `"<N>d"`, N days back: later pages
+   * keep the first page's window, and the reply's `since` / `until` are the
+   * times it resolved to.
    *
    * @throws Error before any request: `maxChars` is out of range, `kinds`
    *   is not a list of strings, or `since` / `until` is an invalid `Date`.
@@ -6063,7 +6145,9 @@ export class KaguraClient {
    *   accessible.
    * @throws KaguraError for another refusal (`validation_error`: a
    *   malformed time, `until` not after `since`, a bad `kinds` /
-   *   `session_id` / `cursor`).
+   *   `session_id` / `cursor`; from v0.212.0 `details.argument` can name the
+   *   refused argument (not for `until` not after `since`) and, for a
+   *   malformed time, `details.example` shows a valid call).
    * @throws KaguraResponseError when the reply does not match the model
    *   (`operation` `"changes_since"`).
    */

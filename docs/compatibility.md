@@ -1,5 +1,58 @@
 # SDK ↔ memory-cloud Compatibility
 
+## 0.30.0
+
+**Min memory-cloud:** 0.75.0 — checked against memory-cloud up to **0.214.0** (parity target: the Python SDK and CLI 0.44.0, checked up to 0.142.0; the new surface follows memory-cloud's own contract at 0.214.0).
+
+### What memory-cloud 0.212.0 – 0.214.0 changed for this SDK
+
+The server source at `v0.214.0` (the MCP tool definitions and handlers,
+the recall projection, the origin lookup, the Sleep report and rollback
+handlers, the operation-history and system-info routes) and its CHANGELOG
+from 0.212.0 were compared with this SDK. One MCP tool is new,
+`lane_questions` (experimental); no argument or enum of an existing tool
+changed, nothing is removed and no reply loses a field, so the change is
+additive. The changes this SDK acts on are covered by contract tests with
+mocked transports (`test/serverV0214.test.ts`); no call was made through
+this SDK to a live server for this release.
+
+Per-surface floor: **0.212.0** `"<N>d"` in `changesSince` and
+`kagura-memory changes`, `RecallResponse.user_facts_truncated`,
+`SearchConfig.user_facts_lane_rows` / `user_facts_lane_chars`,
+`ContextStats.user_facts_lane`, `ServerFeatures.sleep_experimental_jobs`,
+`details.argument` / `details.example`; **0.213.0**
+`BootstrapResponse.questions`, `SleepReportDetail.withheld`, the `lane_*` and
+`bundles_*` counters of `RollbackSummary`, `RecallResponse.topic_bundles`,
+`SearchConfig.sleep_jobs`, `ContextStats.topic_bundles` /
+`topic_bundles_stale`, the operation-history target type `workspace` and
+`OperationHistoryPage.offers_daily_limit_resets`; **0.214.0**
+`RecallResult.origin`, `ReferenceMemory.origin`.
+
+| Server | Change | This SDK |
+|---|---|---|
+| 0.212.0 | `changes_since` takes `'<N>d'` (`0d` to `999d`) for `since` and `until`, as `bootstrap` does for `since`; a later page keeps the first page's window ([memory-cloud#3246](https://github.com/kagura-ai/memory-cloud/issues/3246)) | sent as given by `changesSince` and `kagura-memory changes`; documented on `ChangesSinceOptions`, in the command's help and in the README. `rollbackSession` still takes ISO 8601 only |
+| 0.212.0 | a refused argument is named in the error envelope: `argument`, and for a malformed time `example`; out-of-range dates answer `validation_error` ([memory-cloud#3246](https://github.com/kagura-ai/memory-cloud/issues/3246)) | in `KaguraError.details`, documented there, on `changesSince` and on `bootstrap`; no getter |
+| 0.212.0 | the user facts lane takes a row cap (1–20) and a character cap per context: `user_facts` can hold more than two rows, `user_facts_truncated` says `max_chars` dropped some, `get_context_info` carries `search_config.user_facts_lane_rows` / `user_facts_lane_chars` and `stats.user_facts_lane` ([memory-cloud#3245](https://github.com/kagura-ai/memory-cloud/issues/3245)) | `RecallResponse.user_facts_truncated`, `SearchConfig.user_facts_lane_rows` / `user_facts_lane_chars`, `ContextStats.user_facts_lane` (`UserFactsLaneStats`), all optional; the texts that said "up to two" are corrected. `updateSearchConfig` has no such option: the MCP tool takes none |
+| 0.212.0 | `/api/v1/system/info` adds `features.sleep_experimental_jobs` ([memory-cloud#3245](https://github.com/kagura-ai/memory-cloud/issues/3245)) | `ServerFeatures.sleep_experimental_jobs` (optional) |
+| 0.212.0 | sign-in bot check on the password and email forms ([memory-cloud#3243](https://github.com/kagura-ai/memory-cloud/issues/3243)); wording of `confidence.rationale` ([memory-cloud#3240](https://github.com/kagura-ai/memory-cloud/issues/3240)) | not wrapped (web forms; this SDK signs in with the device flow); no change (a string) |
+| 0.213.0 | experimental Sleep jobs, off by default ([memory-cloud#3245](https://github.com/kagura-ai/memory-cloud/issues/3245)): `bootstrap` can carry `questions {provenance, items: [{memory_id, question, about, expires_at}]}` after `notices`; `?notices=off` turns them off too | `BootstrapResponse.questions` (`SleepQuestions`, `SleepQuestion`), read fail-open as `notices` is and printed by `kagura-memory bootstrap` only when sent; the `--notices off` help texts name them |
+| 0.213.0 | MCP tool `lane_questions` (75 tools under `?profile=full`; `core` stays 22) and guide topic of the same name ([memory-cloud#3245](https://github.com/kagura-ai/memory-cloud/issues/3245)) | not wrapped (experimental); `callRawTool` reaches it |
+| 0.213.0 | `get_sleep_report` adds `withheld {lane_select_actions, reason, help}` when the credential is not the person's own, and leaves the lane picker's actions out of `actions` and `action_count` ([memory-cloud#3245](https://github.com/kagura-ai/memory-cloud/issues/3245)) | `SleepReportDetail.withheld` (`SleepReportWithheld`), which `getSleepReport` used to drop; read fail-open; `kagura-memory sleep report` prints it only when sent |
+| 0.213.0 | `rollback_summary` adds `lane_picks_reversed`, `lane_picks_kept`, `lane_evictions_kept`, `lane_questions_withdrawn`, `lane_questions_kept`, `lane_answers_kept`, `bundles_reverted`, `bundles_kept`, each only when used; a run with lane picker actions is refused (`permission_denied`, `reason` `own_credential_required`) on another credential than the person's own ([memory-cloud#3245](https://github.com/kagura-ai/memory-cloud/issues/3245)) | optional on `RollbackSummary`, so on `KaguraPartialRollbackError.summary` too; `kagura-memory sleep rollback` prints them only when sent, an unreadable one as `null`; the refusal is documented on `rollbackSleepRun` (`KaguraPermissionError`) |
+| 0.213.0 | new action types `lane_pick`, `lane_evict`, `lane_ask`, `bundle_write`, `bundle_drop`; revision `writer` `sleep` ([memory-cloud#3245](https://github.com/kagura-ai/memory-cloud/issues/3245)) | plain strings, pass through; documented on `SleepAction` and `MemoryRevision` |
+| 0.213.0 | `recall` can carry `topic_bundles` (experimental); `get_context_info` carries `search_config.sleep_jobs`, `stats.topic_bundles`, `stats.topic_bundles_stale` ([memory-cloud#3245](https://github.com/kagura-ai/memory-cloud/issues/3245)) | `RecallResponse.topic_bundles` (`TopicBundle`, `TopicBundleItem`), `SearchConfig.sleep_jobs`, `ContextStats.topic_bundles` / `topic_bundles_stale`, all optional |
+| 0.213.0 | REST: lane questions, lane decisions and topic bundles of a context, and the search-config fields for the caps and the job switches ([memory-cloud#3245](https://github.com/kagura-ai/memory-cloud/issues/3245)) | not wrapped (web UI) |
+| 0.213.0 | while a Sleep run holds lane picks, a change of a context's visibility or of an agent binding can answer `conflict` ([memory-cloud#3245](https://github.com/kagura-ai/memory-cloud/issues/3245)) | plain `KaguraError` with `code` `conflict`; the call can be repeated |
+| 0.213.0 | daily creation limit resets, while they apply to the workspace (the deployment offers them for its plan, for a limited time after the owner registered): the `memories_per_day` refusal adds `resets_left` (can be 0) and `reset_hint`, and its `limit` (and `plan_headroom`'s) includes the resets used today; operation history adds `target_type` `workspace`, operation `workspace.daily_limit_reset` and `offers_daily_limit_resets` ([memory-cloud#3260](https://github.com/kagura-ai/memory-cloud/issues/3260)) | the two keys are in `KaguraQuotaError.details`; `"workspace"` is a known `OperationHistoryTargetType` (an older server refuses it with a 422) and `OperationHistoryPage.offers_daily_limit_resets` is optional; the reset routes are not wrapped |
+| 0.213.0 | disconnecting one OAuth app, deployment-defined OAuth clients ([memory-cloud#3262](https://github.com/kagura-ai/memory-cloud/issues/3262)); field `filters` on public search and public reads limited to published fields ([memory-cloud#3261](https://github.com/kagura-ai/memory-cloud/issues/3261)); `claude_directory_url` and `connect_help_url` on `/api/v1/system/info` ([memory-cloud#3256](https://github.com/kagura-ai/memory-cloud/issues/3256)); choosing the phases of an admin's Sleep run ([memory-cloud#3245](https://github.com/kagura-ai/memory-cloud/issues/3245)) | not wrapped; the two URLs are on the returned `ServerInfo` object, untyped |
+| 0.213.1 – 0.213.2 | fixes to public search, public `explore` and the search settings page ([memory-cloud#3245](https://github.com/kagura-ai/memory-cloud/issues/3245)) | no change |
+| 0.214.0 | `origin` on MCP `recall` rows (`user_facts` included), on `reference`'s memory and on `get_agent_bootstrap`'s recall rows: `connector`, `turns`, `agent`, `member`, `unknown` or `sleep`; absent on the caller's own manual write ([memory-cloud#3288](https://github.com/kagura-ai/memory-cloud/issues/3288)) | `RecallResult.origin` and `ReferenceMemory.origin`, `string` so a newer value passes; agent bootstrap rows are untyped and carry it as sent; the REST memory routes do not |
+| 0.214.0 | web UI changes ([memory-cloud#3280](https://github.com/kagura-ai/memory-cloud/issues/3280), [memory-cloud#3284](https://github.com/kagura-ai/memory-cloud/issues/3284), [memory-cloud#3286](https://github.com/kagura-ai/memory-cloud/issues/3286)) | no change |
+
+A row without `origin` is the caller's own manual write only on a server
+from 0.214.0: an older one sends it on no row. Every other field above is
+absent from an older server, and nothing in this SDK depends on one.
+
 ## 0.29.1
 
 **Min memory-cloud:** 0.75.0 — checked against memory-cloud up to **0.211.0** (parity target: the Python SDK and CLI 0.44.0, checked up to 0.142.0; the new surface follows memory-cloud's own contract at 0.211.0).

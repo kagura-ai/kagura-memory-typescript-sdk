@@ -52,7 +52,8 @@ Connect a stdio MCP host to Kagura Cloud using an OAuth profile.
   --context CONTEXT_ID Set ?context= (server v0.114.0+): the default context
                        for tools called without context_id
   --notices off        Set ?notices=off (server v0.161.0+): bootstrap replies
-                       carry no service notices. A notice is delivered once per
+                       carry no service notices (nor Sleep's questions, server
+                       v0.213.0+). A notice is delivered once per
                        person, so only a headless connection, one no person
                        reads, should turn them off
   --session-id NAME    Send Kagura-Session-Id on every upstream request (server

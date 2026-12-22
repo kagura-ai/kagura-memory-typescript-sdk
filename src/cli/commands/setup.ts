@@ -192,7 +192,8 @@ const ADD_TOOLS: FlagSpec = {
  * first `notices` value is `off`; setup writes it only when asked.
  */
 const NOTICES_HELP =
-  "Add ?notices=off to the upstream MCP URL (server v0.161.0+): bootstrap replies carry no service notices. A " +
+  "Add ?notices=off to the upstream MCP URL (server v0.161.0+): bootstrap replies carry no service notices " +
+  "(nor Sleep's questions, server v0.213.0+). A " +
   "notice is delivered once per person, so only a headless connection, one no person reads, should turn them off. " +
   "'off' is the only value; without it notices stay on.";
 const NOTICES: FlagSpec = {

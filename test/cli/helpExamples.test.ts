@@ -4,7 +4,8 @@
  * recorded from the Python CLI 0.42.0 (click 8.3.3, pydantic 2.13.4):
  * `kagura <command> --help`, with `kagura ` written `kagura-memory `.
  * `bootstrap`, `changes`, `list` and `forget` (its `--ids` line) are the
- * Python CLI 0.44.0's (#86).
+ * Python CLI 0.44.0's (#86); `changes` adds the `changes 7d` line
+ * (memory-cloud#3246).
  * `setup claude`'s is the Python CLI 0.44.0's, which adds the `--add-tools`
  * / `--context` example (python-sdk#300); so are the `remember`,
  * `update-memory` and `context search-config` blocks, which add examples
@@ -55,6 +56,7 @@ const PYTHON_EXAMPLES: ReadonlyArray<readonly [string, readonly string[]]> = [
   ]],
   ["changes", [
     "  Examples:",
+    "    kagura-memory changes 7d",
     "    kagura-memory changes 2026-11-01T00:00:00Z",
     "    kagura-memory changes 2026-11-01 --kinds created,forgotten --limit 20",
     "    kagura-memory changes 2026-11-04T09:00:00Z --by-me",
