@@ -3391,6 +3391,8 @@ export interface SleepQuestion {
  *
  * Record only the user's own yes or no, with the server's `lane_questions`
  * tool (no typed method here; `callRawTool` reaches it) or in the web UI.
+ * The tool's reply is a success even when an answer was not stored: only an
+ * item `status` of `recorded` says it was.
  */
 export interface SleepQuestions {
   provenance?: string | null;

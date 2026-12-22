@@ -2260,19 +2260,26 @@ is `null`, and an unreadable block is `null`.
 
 The answer goes to the server's `lane_questions` tool or the web UI. This
 SDK does not wrap the tool while it is experimental; `callRawTool` reaches
-it. Send only what the user said:
+it. Send only what the user said, and check each item's `status`: a reply
+that did not record an answer is still a success, so nothing throws.
 
 ```ts
 for (const q of session.questions?.items ?? []) {
   const answer = await askUser(q.question, q.about); // "yes" | "no" | undefined, from the person
   if (!answer || !q.memory_id) continue;
-  await client.callRawTool("lane_questions", {
+  const reply = (await client.callRawTool("lane_questions", {
     context_id: contextId,
     answers: [{ memory_id: q.memory_id, answer }],
     confirmed_by_user: true, // true only because the user answered
-  });
+  })) as { answered?: { status: string }[] };
+  const status = reply.answered?.[0]?.status;
+  if (status !== "recorded") console.warn(`Answer not recorded: ${status}`);
 }
 ```
+
+`busy` (another write holds the memory) and `no_room` (the lane is at its
+cap) leave the question open; send a `busy` answer again later. `not_open`
+means the question is no longer asked.
 
 ### Deterministic lanes
 
