@@ -254,6 +254,8 @@ npx kagura-memory list --filters '{"event_after": "2026-10-01", "event_before": 
 npx kagura-memory forget --ids "$ID1,$ID2"   # one row per id: deleted / skipped / error (v0.117.0+)
 npx kagura-memory restore MEM_UUID   # bring back a memory forget deleted, wherever it lives (v0.208.0+)
 npx kagura-memory measure record <context-id> weight_kg 71.5 --unit kg
+npx kagura-memory measure metrics <context-id>   # what has been recorded (v0.225.0+)
+npx kagura-memory measure list <context-id> --metric weight_kg --unit kg   # single observations, newest first (v0.225.0+)
 npx kagura-memory setup codex --dry-run   # show the command and the entry; change nothing
 npx kagura-memory setup claude --add-tools explore --context <context-id>   # ?add_tools= (v0.129.0+), ?context= (v0.114.0+)
 npx kagura-memory guardrails digest <context-id> --target instructions --add-tools explore  # …for ?add_tools=explore
@@ -665,7 +667,7 @@ compare decoded, as the server reads them (`guard%72ails` is
 **What `tools/list` shows** (the entry's tool view). Since memory-cloud
 0.93.0 a bare MCP URL lists the `core` profile, the memory loop (21 tools
 on 0.141.0, 22 from 0.208.0 with `restore_memory`), and `?profile=full`
-every tool (74 on 0.210.0, 75 from 0.213.0). From memory-cloud
+every tool (74 on 0.210.0, 75 from 0.213.0, 77 from 0.225.0). From memory-cloud
 0.158.0, `?profile=google` and its alias `?profile=microsoft` list `core`
 without `describe_tools` and `guide` (`?add_tools=` cannot bring them back),
 with tool descriptions that name no other tool and instructions that carry
@@ -1282,10 +1284,10 @@ names them in declaration order (`EMAIL`, `--role`, `-c`,
 `--expires-days`), where click names whichever comes first on the
 command line.
 
-**`measure record` and `measure series`** take the context as their
-first argument, never from `.kagura.json`: an observation recorded in the
-wrong context cannot be deleted. As in the Python CLI, a negative VALUE
-needs no `--` (`measure record <context-id> pnl_usd -120`). The price is
+**`measure record`, `measure series`, `measure metrics` and `measure list`**
+take the context as their first argument, never from `.kagura.json`: an
+observation recorded in the wrong context cannot be deleted. As in the
+Python CLI, a negative VALUE needs no `--` (`measure record <context-id> pnl_usd -120`). The price is
 that `record` reads any option it does not declare as an argument: after
 VALUE it is an extra argument, and in the CONTEXT_ID or METRIC slot it is
 refused as `No such option: <token>`, even after `--`, as the Python CLI
@@ -1296,6 +1298,8 @@ When both are bad, the error names `--period`, where click names
 whichever comes first. The result prints as the Python CLI prints the
 model: its keys in its order, and `unit` `null` when there is none. A
 whole-number float prints without its `.0` (`72` for `72.0`).
+`measure metrics` and `measure list` (memory-cloud v0.225.0+) print one page;
+go on with `--cursor <next_cursor>` and the same filters.
 
 #### Signing up with an invite
 
@@ -1742,13 +1746,13 @@ when `undefined`.
 
 | Method | What it does |
 |--------|--------------|
-| `remember` | Store a memory. `details` accepts arbitrary JSON, including `location` (see below) and the reserved `tool_trigger`, which marks a tool guardrail and needs context editor or above on a user (not agent) credential; `supersedes` declares this the newer version of an existing memory, shadowing the old one from default recall without destroying it; `deliveryMode: "always"` pins it. `tags` takes at most 50 tags of at most 100 characters each, the caps memory-cloud v0.82.0+ enforces: more throws before any request, on every server. `toolTrigger` marks the guardrail without writing the key yourself. `observedAt` (v0.127.0+) says when the fact held — a `YYYY-MM-DD` date or an extended ISO 8601 datetime, or a `Date` (sent as its UTC instant), stored as `details.observed_at`; a basic form (`20240307`), a time without seconds, an impossible day or a disagreeing `details.observed_at` throws before any request. `dedupe` (v0.93.0+): `"check"` writes nothing when a near-duplicate exists and returns `{ status: "duplicate_candidate", candidate }` instead of throwing, `"off"` opts the memory out of supersede suggestions for good; `tagsNormalize: true` stores each tag under the context's established spelling; `verbose: true` keeps `persistence.detail`. The reply (`RememberResult`, returned unchecked as Python's dict, so every key is optional) carries `version` (v0.113.0+), `session_id` (v0.113.0+), when a summary over 500 characters was cut, `summary_truncated` / `summary_original_length` (v0.108.0+), and `plan_headroom` (v0.142.0+, read fail-open; see [Plan headroom](#plan-headroom-memory-cloud-v01420)). `lint` lists advisory write hints, each `{code, hint, subject?}` with a plain-string code: newer servers add `supersede_sibling` (v0.207.0+), `observed_at_no_offset` and `supersedes_shorter` (v0.208.0+) and `event_unresolved` (v0.209.0+, what to send for a `details.event_phrase` that did not resolve). From v0.208.0 `details.event_phrase` resolves Japanese phrases too (`きのう`, `先週の土曜日`, `来週末`, `三日前`), counted from `observedAt` sent as a date alone; for any other phrase send `event_start` / `event_end` as well. |
+| `remember` | Store a memory. `details` accepts arbitrary JSON, including `location` (see below) and the reserved `tool_trigger`, which marks a tool guardrail and needs context editor or above on a user (not agent) credential; `supersedes` declares this the newer version of an existing memory, shadowing the old one from default recall without destroying it; `deliveryMode: "always"` pins it. `tags` takes at most 50 tags of at most 100 characters each, the caps memory-cloud v0.82.0+ enforces: more throws before any request, on every server. `toolTrigger` marks the guardrail without writing the key yourself. `observedAt` (v0.127.0+) says when the fact held — a `YYYY-MM-DD` date or an extended ISO 8601 datetime, or a `Date` (sent as its UTC instant), stored as `details.observed_at`; a basic form (`20240307`), a time without seconds, an impossible day or a disagreeing `details.observed_at` throws before any request. `dedupe` (v0.93.0+): `"check"` writes nothing when a near-duplicate exists and returns `{ status: "duplicate_candidate", candidate }` instead of throwing, `"off"` opts the memory out of supersede suggestions for good; `tagsNormalize: true` stores each tag under the context's established spelling; `verbose: true` keeps `persistence.detail`. `observations` with an `idempotencyKey` (v0.225.0+) stores numbers with the memory in one write; see [Numbers stored with a memory](#numbers-stored-with-a-memory). The reply (`RememberResult`, returned unchecked as Python's dict, so every key is optional) carries `version` (v0.113.0+), `session_id` (v0.113.0+), when a summary over 500 characters was cut, `summary_truncated` / `summary_original_length` (v0.108.0+), and `plan_headroom` (v0.142.0+, read fail-open; see [Plan headroom](#plan-headroom-memory-cloud-v01420)). `lint` lists advisory write hints, each `{code, hint, subject?}` with a plain-string code: newer servers add `supersede_sibling` (v0.207.0+), `observed_at_no_offset` and `supersedes_shorter` (v0.208.0+) and `event_unresolved` (v0.209.0+, what to send for a `details.event_phrase` that did not resolve). From v0.208.0 `details.event_phrase` resolves Japanese phrases too (`きのう`, `先週の土曜日`, `来週末`, `三日前`), counted from `observedAt` sent as a date alone; for any other phrase send `event_start` / `event_end` as well. |
 | `recall` | Hybrid semantic + keyword search. Takes `filters` (`type`, `scope`, `tags` with `tags_match` and `tags_normalize`, `importance` bounds, created/updated date bounds, `source_uri_prefix`, `source_type`, `trust_tier`, and the `near` / `within` geo filters), `searchMode`, `useRerank`, `includeExploreHints`, `includeSuperseded` (read back what `supersedes` shadowed, annotated with `superseded_by`), `order` (`"date"`: oldest first with a `date` per row, v0.182.0+), and `contextIds` for 2–20-context search. `useRerank` is tri-state (memory-cloud v0.69.0+): omit it to follow the context's search config (the first context's, with `contextIds`), `true` requests reranking where the context allows it, `false` skips it for the call. A tag filter that matches nothing can return `tag_suggestions`. When the semantic half is unavailable, the result is keyword-only and carries `degraded: true` and `degraded_reason` (v0.66.0+) — an empty one then means "search impaired", not "nothing stored". `observedAfter` (inclusive) / `observedBefore` (exclusive) keep the memories whose fact held in that range (`filters.observed_after` / `observed_before`, v0.127.0+; a date is the start of its UTC day, and a memory without `observed_at` never matches); one beside the same key in `filters` throws. `eventAfter` (inclusive) / `eventBefore` (exclusive) do the same for the date of the event a memory describes (`filters.event_after` / `event_before`, v0.152.0+, where the server resolves `details.event_start` / `event_end` from `details.event_phrase`): a memory matches when its event range overlaps the window, a memory without an event date never matches, a datetime `eventAfter` counts as its UTC day and a datetime `eventBefore` past midnight as the day after it; a server before v0.152.0 does not know the keys and filters nothing. `semanticWeight` / `bm25Weight` (memory-cloud v0.200.0+) weight the semantic and keyword halves of a hybrid search for that call only, with weighted fusion whatever the context config says (the config is not written): both or neither, each 0–1, summing to 1 (within 1e-6), and `searchMode` omitted or `"hybrid"`, else it throws before any request; the reply then carries `hybrid_weights` (`{semantic_weight, bm25_weight, fusion: "weighted"}`). `verbosity: "minimal"` and a `maxChars` from 2,000 (memory-cloud v0.202.0+; the other budgeted calls keep 10,000; `bootstrap`'s index format has its own 2,000 floor) give the smallest reply; `verbosity: "full"` under 10,000 throws before any request. Returns a typed `RecallResponse` (`confidence` first: read `confidence.level` before the hits); see [Recall result shape](#recall-result-shape). |
-| `reference` | Full detail for one memory, under `result.memory` (`ReferenceResponse`), with its `version` (v0.113.0+; the `expectedVersion` for `updateMemory`), `observed_at` (v0.127.0+) and `origin` (v0.214.0+; see [Who wrote a memory](#who-wrote-a-memory-origin)). Since v0.78.0 the reply is bounded (`maxChars`, 10,000–100,000, default 20,000): cut `content` comes with `content_truncated` / `content_next_offset`, and a `details` / `context` / links field that does not fit is left out with `<field>_omitted` / `<field>_total_chars`. Page the rest with `contentOffset`, `detailsOffset` (`details_json` slices) or `contextOffset` — one per call — and pick fields with `fields` (`content`, `details`, `context`, `links`). `version` (v0.113.0+) reads an earlier version (`historical: true`, `current_version`). A live `supersede_candidate` carries `acceptance` (v0.137.0+; see [Supersede suggestions](#supersede-suggestions)). Every one is checked locally (an integer in range, more than one offset refused first, a known field, an offset's own field listed) before any request. The reply comes back as sent once its `status` (a string) and `memory` (an object) are checked: otherwise `KaguraResponseError` (the CLI's `reference` prints the raw reply, as Python's does). |
+| `reference` | Full detail for one memory, under `result.memory` (`ReferenceResponse`), with its `version` (v0.113.0+; the `expectedVersion` for `updateMemory`), `observed_at` (v0.127.0+), `origin` (v0.214.0+; see [Who wrote a memory](#who-wrote-a-memory-origin)) and `source_ref` (v0.225.0+; see [Which client created a memory](#which-client-created-a-memory-source_ref)). Since v0.78.0 the reply is bounded (`maxChars`, 10,000–100,000, default 20,000): cut `content` comes with `content_truncated` / `content_next_offset`, and a `details` / `context` / links field that does not fit is left out with `<field>_omitted` / `<field>_total_chars`. Page the rest with `contentOffset`, `detailsOffset` (`details_json` slices) or `contextOffset` — one per call — and pick fields with `fields` (`content`, `details`, `context`, `links`). `version` (v0.113.0+) reads an earlier version (`historical: true`, `current_version`). A live `supersede_candidate` carries `acceptance` (v0.137.0+; see [Supersede suggestions](#supersede-suggestions)). Every one is checked locally (an integer in range, more than one offset refused first, a known field, an offset's own field listed) before any request. The reply comes back as sent once its `status` (a string) and `memory` (an object) are checked: otherwise `KaguraResponseError` (the CLI's `reference` prints the raw reply, as Python's does). |
 | `updateMemory` | Update in place by `memoryId`, or upsert by `externalId`. `details` **replaces** the stored object wholesale — round-trip keys you want to keep; dropping `tool_trigger` turns a guardrail off — and `detailsPatch` (v0.140.0+) merges into it instead: each key replaces the stored one, `null` deletes it, the rest are kept. `tags` replaces the list, with `remember`'s caps; `addTags` / `removeTags` (v0.140.0+) edit it (removals first, each new tag once; `addTags` takes the caps, `removeTags` none). `expectedVersion` (v0.113.0+) applies the edit only while the memory is at that version, else throws `KaguraVersionConflictError` with `currentVersion` and writes nothing. `dismissSupersedeCandidate: true` rejects the server's `supersede_candidate` suggestion; `acceptSupersedeCandidate: true` (v0.126.0+) accepts it — the candidate is shadowed by a `supersedes` edge, named in the reply's `superseded_memory_id`, and a different edge already linking the pair throws `KaguraError` `code` `"edge_exists"`; check the candidate's `acceptance` first ([Supersede suggestions](#supersede-suggestions)). `observedAt`, `toolTrigger` and `verbose` work as on `remember`. The reply (`UpdateMemoryResult`, returned unchecked as Python's dict, so every key is optional) carries `version`, and `plan_headroom` read fail-open as `remember`'s is (v0.142.0+). With `memoryId` the memory is edited in the context it is in, and from v0.211.0 the reply's `context_*` fields name that context, which can differ from `contextId` (`context_id` alone, the name and flags `null`, when its name could not be read after the edit); an `externalId` upsert names the call's context. See [the local rules](#updatememorys-local-rules) below. |
 | `forget` | Soft-delete by `memoryId`, by `memoryIds` (1-50 ids in one call, memory-cloud v0.117.0+; returns a `ForgetBatchResult`, see [Session tools](#session-tools-memory-cloud-v0930)) or by `query`. The rows are kept until the deployment's cleanup window passes (`CLEANUP_DELETED_MEMORIES_RETENTION_DAYS`, default 30 days), and until then `restoreMemory` brings one back (memory-cloud v0.208.0+). The reply's `context_id` / `context_name` name the context the deleted memory lived in (v0.209.0+), and a `memoryIds` reply names it on each deleted row; its top-level pair is `null` when the deletions were in several contexts. `contextId` does not filter a delete by id: from v0.211.0 a memory deleted from another context carries `context_mismatch` (`{call_context_id, call_context_name}`, `ForgetContextMismatch`) naming the call's context, next to `context_name` with `memoryId` and on each such deleted row with `memoryIds` (never on a skipped row or at the top level); the CLI's `forget` adds one note on stderr then. From v0.208.0 a reply that deleted something carries `help` naming `restore_memory`. For a caller who may write to the workspace, a target it may not delete, or one already gone, is skipped silently — including every guardrail for a caller below context editor or on an agent credential — so `deleted_count` can be 0. A workspace viewer may not delete at all and is refused with `KaguraPermissionError` (`requiredRole: "member"`). |
 | `restoreMemory` | Bring back one memory `forget` deleted, by `memoryId`, until the cleanup purge (memory-cloud v0.208.0+, `restore_memory`). A `memoryId` that is not a UUID throws before any request; it is sent as given. Returns a `RestoreMemoryResult`: `restored` (`false` when the memory was not deleted: nothing changed, not an error), `version`, `embedding_status` (`pending` until it is re-embedded and searchable again), `edges_restored` (always `false`: the graph edges do not come back, so a memory it superseded shows beside it again; `help` names the `createEdge` call that relinks them), `note` and the context it lives in. `contextId` is a filter, sent only when set: no default context is ever filled in, since `forget` deletes by id in any context. The memory counts against the plan again: at the limit it throws `KaguraQuotaError`. `memory_not_found` is `KaguraNotFoundError`; a memory removed another way throws `KaguraError` with `code` `not_restorable` and `details.reason` (`merged_by_sleep`, `resource_row`, `author_erased`, `rolled_back`, `replaced`, `turn_not_private`, `not_forgotten`). A server before v0.208.0 answers `unknown_tool`. The REST twin `POST /api/v1/memory/{memory_id}/restore` is not wrapped. |
-| `listMemories` | Browse with substring, facet, time-window and bounding-box filters. Omit `contextId` for the caller's cross-context view. `latMin` / `latMax` / `lonMin` / `lonMax` (server v0.54.0+) keep only memories with a location, each then carrying `location: { lat, lon }`; see [the WHERE axis](#the-where-axis--geospatial-memories). A row carries `observed_at` (v0.127.0+), when the fact held, as the text the server stores: a date `YYYY-MM-DD` or a UTC datetime `YYYY-MM-DDTHH:MM:SSZ`, never parsed (a date sorts and filters as the start of its UTC day). `includeTurns` (memory-cloud v0.193.0+, the `include_turns` query parameter, sent only when set; an older server ignores it) also lists stored conversation turns, which the list leaves out by default. |
+| `listMemories` | Browse with substring, facet, time-window and bounding-box filters. Omit `contextId` for the caller's cross-context view. `latMin` / `latMax` / `lonMin` / `lonMax` (server v0.54.0+) keep only memories with a location, each then carrying `location: { lat, lon }`; see [the WHERE axis](#the-where-axis--geospatial-memories). A row carries `observed_at` (v0.127.0+), when the fact held, as the text the server stores: a date `YYYY-MM-DD` or a UTC datetime `YYYY-MM-DDTHH:MM:SSZ`, never parsed (a date sorts and filters as the start of its UTC day). `includeTurns` (memory-cloud v0.193.0+, the `include_turns` query parameter, sent only when set; an older server ignores it) also lists stored conversation turns, which the list leaves out by default. `sourceRef` (v0.225.0+; an older server ignores it) keeps the memories one client registration created, by a row's `source_ref`, or `"unknown"`; see [Which client created a memory](#which-client-created-a-memory-source_ref). |
 
 #### `updateMemory`'s local rules
 
@@ -1966,6 +1970,30 @@ for (const hit of (await client.recall({ contextId, query: "deploy target" })).r
 }
 ```
 
+#### Which client created a memory (`source_ref`)
+
+From memory-cloud v0.225.0 a `reference` memory and the rows of
+`listMatching` and `listMemories` carry `source_ref`: an opaque reference
+(`msrc_…`) to the client registration that created the memory, or
+`"unknown"` when the server recorded none, as for a memory older than the
+feature or written in the web UI. The server takes it from the credential, never from what a
+client says about itself, sets it once at creation, and keeps it through
+edits by anyone.
+
+One registration in one workspace is one reference. Two installs of the same
+app, or an app registered again, are two; an API key keeps its reference
+when it is regenerated. It names no app and no user, and it grants nothing.
+It is a value to filter by:
+
+```ts
+const { memory } = await client.reference({ contextId, memoryId });
+const sameClient = await client.listMatching({ contextId, filters: { source_ref: memory.source_ref } });
+const unrecorded = await client.listMemories({ contextId, sourceRef: "unknown" });
+```
+
+`recall` rows do not carry it, and `recall` refuses a `source_ref` filter
+(`validation_error`).
+
 #### Supersede suggestions
 
 A `supersede_candidate` on a `recall` row or a `reference` memory is a
@@ -2050,7 +2078,7 @@ and returns it as sent.
 |--------|--------------|
 | `bootstrap` | Open a session on one context in one deterministic call (no recall): the `context` block, its tool `guardrails`, and the `pinned` / `upcoming` / `changes` lanes under `components`, each fail-soft (`degraded: true` when one failed). `since` (`"0d"`–`"999d"`, ISO 8601 or a `Date`; server default `"7d"`), `include`, `maxChars` (2,000–100,000) and `format`. `includeTurns` (memory-cloud v0.193.0+, sent only when set; an older server refuses it with `invalid_argument`) adds stored conversation turns to the `changes` lane, which leaves them out by default. From v0.193.0 the `context` block carries `store_turns` while the context stores turns ([Stored conversation turns](#stored-conversation-turns-memory-cloud-v01930)), read fail-open: a block the model cannot read is `null`, which means do not send. Not `getAgentBootstrap`, which rehydrates a registered agent. |
 | `changesSince` | The change log of a context in `[since, until)`, oldest first: `created`, `updated`, `superseded` (with `superseded_by`), `forgotten` and (v0.208.0+) `restored` events, keyset-paged (`cursor: next_cursor`, with the same `since` / `until`, while `has_more`). `since` and `until` are ISO 8601, a `Date` or, from v0.212.0, `"<N>d"` for N days back (`"0d"`–`"999d"`; hours are not accepted; an older server answers `validation_error`): later pages keep the first page's window, and the reply's `since` / `until` are the times it resolved to. `kinds`, `limit` (1-100), `sessionId` (v0.113.0+), `byMe` (v0.114.0+), `maxChars`, and `includeTurns` (v0.193.0+, sent only when set): stored conversation turns are left out unless it is `true`. |
-| `listMatching` | Every live memory matching exact `filters` (recall's vocabulary plus `details.<key>`, JSON-type strict), a stable order (`orderBy` `updated_at` / `created_at` / `importance` / `observed_at` (v0.127.0+) / `event_start` (v0.152.0+; memories without that date go last in both directions), `direction`) and a `total`; offset-paged. `filters` also take `event_after` (inclusive) / `event_before` (exclusive; v0.152.0+): a memory matches when its event range (`details.event_start` / `event_end`) overlaps the window, and one without an event date never does; a datetime `event_after` counts as its UTC day, a datetime `event_before` past midnight as the day after it. `includeTurns` (memory-cloud v0.193.0+) is sent as `filters.include_turns` in a copy of `filters` (beside an `include_turns` key there it throws): stored conversation turns are listed only with it, or with a `type` filter naming `conversation`; an older server refuses the filter (`validation_error`). The MCP `list` tool — not `listMemories`, which is REST. |
+| `listMatching` | Every live memory matching exact `filters` (recall's vocabulary plus `details.<key>`, JSON-type strict), a stable order (`orderBy` `updated_at` / `created_at` / `importance` / `observed_at` (v0.127.0+) / `event_start` (v0.152.0+; memories without that date go last in both directions), `direction`) and a `total`; offset-paged. `filters` also take `event_after` (inclusive) / `event_before` (exclusive; v0.152.0+): a memory matches when its event range (`details.event_start` / `event_end`) overlaps the window, and one without an event date never does; a datetime `event_after` counts as its UTC day, a datetime `event_before` past midnight as the day after it. `includeTurns` (memory-cloud v0.193.0+) is sent as `filters.include_turns` in a copy of `filters` (beside an `include_turns` key there it throws): stored conversation turns are listed only with it, or with a `type` filter naming `conversation`; an older server refuses the filter (`validation_error`). `filters.source_ref` (v0.225.0+) keeps the memories one [client registration](#which-client-created-a-memory-source_ref) created. The MCP `list` tool — not `listMemories`, which is REST. |
 | `rememberBatch` | Store 1-50 memories in one call; `items` are `remember` arguments by their wire names (`summary`, `content`, `type` required). `atomic`, `dedupe`, `tagsNormalize`, `verbose`. |
 | `describeTools` | The tools this MCP URL's `tools/list` leaves out (`query` narrows them), or with `names` (≤ 20) their full definitions, and which URL query lists more. |
 | `guide` | Sections of the server's tool manual: `guide(["recall", "remember.dedupe"])` (≤ 20 topics; omit for the index). Unknown names come back in `unknown`. |
@@ -2294,6 +2322,8 @@ the counterpart to `recall`'s probabilistic search.
 | `recallNearby` | WHERE — memories near a point, nearest first with `distance_m`. Items carry `location`, not `details` (server v0.82.0+); `includeDetails: true` returns the full `details` object instead. See [the WHERE axis](#the-where-axis--geospatial-memories). |
 | `recordMeasurement` | HOW-MUCH — append one number to a metric's series (server v0.54.0+). Not a memory: never embedded, recalled or consolidated. Append-only, with no delete. See [the HOW-MUCH axis](#the-how-much-axis--measurement-series). |
 | `recallSeries` | HOW-MUCH — one metric's series, bucketed by `period` (`day`, `week`, `month`) and aggregated by `agg` (`avg`, `min`, `max`, `sum`, `count`, `last`), UTC-aligned, empty buckets omitted. `count` is buckets, not observations. |
+| `listMeasurementMetrics` | HOW-MUCH — what a context has recorded (server v0.225.0+): one row per exact `(metric, unit)` pair with its `count`, `latest_value` and `latest_measured_at`. Pages with `cursor`; `tags` / `tagsMatch` / `sourceRef` filter by the memory an observation was stored with. |
+| `listMeasurements` | HOW-MUCH — single observations, newest first (server v0.225.0+), by exact `metric`, `unit` / `unitMode` (`all`, `unitless`, `exact`), `start` / `end`, and the filters above. No default window and no 365-day limit. Pages with `cursor`. |
 
 ### Tags and the neural graph
 
@@ -2369,7 +2399,7 @@ v0.140.0 `rollbackSleepRun` refuses a Memory Analysis report (`source:
 | `getUsage` | Workspace quota and usage: `used` / `limit` for memories, contexts, members and today's MCP calls. `capacity_lock` is `null` unless the workspace is over its Free capacity (memory-cloud v0.99.0+; absent before): then the same figures `KaguraCapacityLockedError` carries, with `cleanup_url` and `help`. A `capacity_lock` the Python SDK's `CapacityLock` model refuses throws `KaguraResponseError`. `turn_memories` (`{used, limit, percentage}`, memory-cloud v0.193.0+) is the workspace's pool of stored conversation turns, present when the deployment stores turns for the workspace's plan (from v0.200.0: the switch, the retention job and the user-fact mark on and, where the mark is plan-gated, a plan with it) or the workspace holds some; stored turns never count in `memories`. |
 | `getMemoryStats` | Per-memory usage stats, sortable and paged. |
 | `getEmbeddingStatus` / `listEmbeddingModels` | Embedding backend state and the models available for `createContext`. A failed row's `embedding_attempted_at` (v0.95.0+) is when its embedding last failed. |
-| `getToolDefinitions` | Raw MCP `tools/list` output, including tools this SDK does not wrap yet: the view `mcpUrl`'s query selects, not every tool. A bare URL lists the `core` profile on memory-cloud 0.93.0+ (21 tools on 0.141.0, 22 from 0.208.0), `?profile=full` all of them (74 on 0.210.0, 75 from 0.213.0), `?add_tools=a,b` (v0.129.0+) adds names to the profile, `?tools=a,b` is an allowlist, and `?profile=google` / `?profile=microsoft` (v0.158.0+) list `core` without `describe_tools` and `guide`. `tools/call` does not read the view, so every method of this client works on any URL — except on a `google` / `microsoft` URL without `?tools=`, where `describeTools()` and `guide()` throw `KaguraError` `unknown_tool`; only `recall`'s `explore_hints` need `explore` listed. The result is read as the Python SDK's `ToolListResponse`: each definition passes through unread, a result without `tools` lists none, and one that is not an object or whose `tools` is not a list of objects throws `KaguraResponseError` (`operation` `KaguraClient.get_tool_definitions`) rather than reading as an empty list. |
+| `getToolDefinitions` | Raw MCP `tools/list` output, including tools this SDK does not wrap yet: the view `mcpUrl`'s query selects, not every tool. A bare URL lists the `core` profile on memory-cloud 0.93.0+ (21 tools on 0.141.0, 22 from 0.208.0), `?profile=full` all of them (74 on 0.210.0, 75 from 0.213.0, 77 from 0.225.0), `?add_tools=a,b` (v0.129.0+) adds names to the profile, `?tools=a,b` is an allowlist, and `?profile=google` / `?profile=microsoft` (v0.158.0+) list `core` without `describe_tools` and `guide`. `tools/call` does not read the view, so every method of this client works on any URL — except on a `google` / `microsoft` URL without `?tools=`, where `describeTools()` and `guide()` throw `KaguraError` `unknown_tool`; only `recall`'s `explore_hints` need `explore` listed. The result is read as the Python SDK's `ToolListResponse`: each definition passes through unread, a result without `tools` lists none, and one that is not an object or whose `tools` is not a list of objects throws `KaguraResponseError` (`operation` `KaguraClient.get_tool_definitions`) rather than reading as an empty list. |
 | `callRawTool` | Call any MCP tool by name — the escape hatch for tools with no typed wrapper. Args pass through verbatim (wire form: `context_id`, not `contextId`) and the result is untyped. Prefer a wrapper where one exists; use this so a missing one is a detour, not a dead end. |
 | `close` | Drop the MCP session. The next call re-initializes automatically. |
 
@@ -2740,6 +2770,69 @@ the unit (1-32 characters) are checked before any request, with the Python
 SDK's messages. Both methods return the Python SDK's model, and a result
 that does not read as one throws `KaguraResponseError`. On the command
 line: `measure record` and `measure series`.
+
+### What was recorded, and the single values
+
+`listMeasurementMetrics` and `listMeasurements` (server v0.225.0+; an older
+one answers `unknown_tool`) read the lane without aggregating it. A series is
+an exact `(metric, unit)` pair: `kg`, `KG` and no unit are three, and nothing
+is converted.
+
+```ts
+const { metrics } = await client.listMeasurementMetrics({ contextId });
+// [{ metric: "weight_kg", unit: "kg", count: 42, latest_value: 71.5, latest_measured_at: "…" }, ...]
+
+let cursor: string | undefined;
+do {
+  const page = await client.listMeasurements({ contextId, metric: "weight_kg", unit: "kg", cursor });
+  for (const row of page.measurements) console.log(row.measured_at, row.value);
+  cursor = page.next_cursor ?? undefined;
+} while (cursor !== undefined);
+```
+
+`unitMode: "unitless"` keeps the observations recorded without a unit;
+omitted, it is `"exact"` with a `unit` and `"all"` without. The cursor is
+opaque and belongs to one context, one of the two lists and one set of
+filters: repeat the filters with it, or the server refuses it
+(`validation_error`). `limit` (1-100, default 50) may change between pages.
+
+### Numbers stored with a memory
+
+`remember` takes `observations` (server v0.225.0+): the memory and its
+numbers are written together, or nothing is. They need an `idempotencyKey`,
+your own and one per write, so a call that ended without an answer can be
+repeated:
+
+```ts
+const run = await client.remember({
+  contextId,
+  summary: "Morning run along the river",
+  content: "Easy pace, light rain.",
+  tags: ["training"],
+  observations: [
+    { metric: "distance", value: 5.2, unit: "km" },
+    { metric: "duration", value: 31, unit: "min", measuredAt: "2026-12-27T07:00:00Z" },
+  ],
+  idempotencyKey: "run-2026-12-27",
+});
+// run.measurement_ids: one id per observation, in the order given
+```
+
+The same key with the same request returns the first call's ids with
+`replayed: true` and writes nothing, for as long as the memory exists; with
+another request it throws `KaguraError` with `code`
+`"idempotency_key_reused"`. Each observation is checked as
+`recordMeasurement` checks its own (`observations[1]: metric must be …`); one
+without `measuredAt` takes the memory's creation time.
+
+An observation stored this way carries the memory's `memory_id` in
+`listMeasurements` and is read, `recallSeries` included, only while the
+memory is readable: `forget` hides it, `restoreMemory` brings it back. `tags`
+(with `tagsMatch` `"any"` or `"all"`) and `sourceRef` on the two lists filter
+by that memory, by its current tags; an observation from `recordMeasurement`
+belongs to no memory and never matches them. `rememberBatch` takes neither
+option. On the command line: `remember --observations '[…]' --idempotency-key
+KEY`, `measure metrics` and `measure list`.
 
 ## Upload and ingest progress
 

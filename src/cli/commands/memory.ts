@@ -48,6 +48,7 @@ import {
   parseFloatOption,
   optionalRanged,
   parseIntOption,
+  parseJsonArray,
   parseJsonObject,
   parseRanged,
   parseTags,
@@ -153,6 +154,15 @@ const DEDUPE: FlagSpec = {
     "never suggest a supersede for this memory, permanently (server v0.93.0+).",
 };
 
+const OBSERVATIONS_EXAMPLE = "'[{\"metric\": \"weight\", \"value\": 71.5, \"unit\": \"kg\"}]'";
+const OBSERVATIONS: FlagSpec = {
+  name: "observations",
+  type: "value",
+  help:
+    "Numbers to store with the memory, as an inline JSON array of 1-50 {metric, value, unit?, " +
+    "measured_at?}; needs --idempotency-key (server v0.225.0+). Read them with `measure list`.",
+};
+
 const remember: Command = {
   summary: "Store a memory directly (without AI analysis).",
   description:
@@ -169,6 +179,8 @@ const remember: Command = {
       '  --location "35.68,139.76,Tokyo HQ"',
       'remember -s "Release 2.0 shipped" --content "..." --observed-at 2026-11-01',
       'remember -s "Deploy key rotated" --content "..." --dedupe check',
+      'remember -s "Morning run" --content "..." --idempotency-key run-0901 \\',
+      "  --observations '[{\"metric\": \"distance\", \"value\": 5.2, \"unit\": \"km\"}]'",
     ),
   spec: {
     flags: [
@@ -215,6 +227,14 @@ const remember: Command = {
           "Store each tag under the context's established spelling; lint reports each " +
           "mapping as tag_normalized (server v0.93.0+).",
       },
+      OBSERVATIONS,
+      {
+        name: "idempotency-key",
+        type: "value",
+        help:
+          "Your own key for this write, required with --observations: repeat the command with the " +
+          "same key and arguments and it is stored once (server v0.225.0+).",
+      },
     ],
   },
   run: async (deps, args) => {
@@ -236,6 +256,11 @@ const remember: Command = {
     const importance = optionalFloat(args, IMPORTANCE) ?? 0.5;
     const observedAt = blankToUndefined(args.values["observed-at"]);
     const tagsNormalize = args.flags.has("tags-normalize");
+    // By their wire names (`measured_at`), which the client sends as given.
+    const observations = parseJsonArray(args.values.observations, "--observations", OBSERVATIONS_EXAMPLE) as
+      | RememberOptions["observations"]
+      | undefined;
+    const idempotencyKey = blankToUndefined(args.values["idempotency-key"]);
 
     return runClientCommand(deps, args.values["context-id"], async (client, contextId) => {
       const options: RememberOptions = {
@@ -253,6 +278,8 @@ const remember: Command = {
         ...(observedAt !== undefined ? { observedAt } : {}),
         ...(dedupe !== undefined ? { dedupe } : {}),
         ...(tagsNormalize ? { tagsNormalize } : {}),
+        ...(observations !== undefined ? { observations } : {}),
+        ...(idempotencyKey !== undefined ? { idempotencyKey } : {}),
       };
       // The client's own checks, worded as the Python CLI prints them.
       // A `duplicate_candidate` reply (`--dedupe check`) is printed with

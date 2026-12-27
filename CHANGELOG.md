@@ -6,6 +6,34 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+Follows the measurement and memory-source changes of memory-cloud v0.225.0.
+Additive: nothing is removed or changes type.
+
+### Added
+
+- `listMeasurementMetrics` and `listMeasurements` (memory-cloud v0.225.0+,
+  memory-cloud#3344): the exact `(metric, unit)` pairs a context has
+  recorded, with count and latest value, and its single observations, newest
+  first, by exact metric, unit (`unitMode` `all` / `unitless` / `exact`) and
+  time. Both page with the server's opaque `cursor`. New types
+  `MeasurementMetricList`, `MeasurementMetric`, `MeasurementList`,
+  `MeasurementObservation`, `MeasurementUnitMode` and the options types. On
+  the command line: `measure metrics` and `measure list`.
+- `remember({ observations, idempotencyKey })` (v0.225.0+,
+  memory-cloud#3345): a memory and up to 50 numbers in one write, safe to
+  repeat with the same key. The reply carries `measurement_ids`, and
+  `replayed: true` on a repeat; `MeasurementObservation.memory_id` names the
+  memory. `kagura-memory remember --observations JSON --idempotency-key KEY`.
+- `tags` / `tagsMatch` on the two measurement lists (v0.225.0+,
+  memory-cloud#3345), about the memory an observation was stored with;
+  `--tags` / `--tags-match` on the two commands.
+- `source_ref` on `ReferenceMemory`, `ListedMemory` and `MemoryListItem`
+  (v0.225.0+, memory-cloud#3346): an opaque reference to the client
+  registration that created the memory, or `"unknown"`. `sourceRef` filters
+  `listMemories` and the two measurement lists (`--source-ref` on their
+  commands), `filters.source_ref` filters `listMatching`. `recall` refuses
+  the filter.
+
 ## [0.30.0] - 2026-12-22
 
 Follows memory-cloud v0.212.0 – v0.214.0 (checked against v0.214.0).

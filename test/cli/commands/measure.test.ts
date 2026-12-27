@@ -83,10 +83,14 @@ afterEach(() => {
 });
 
 describe("kagura-memory measure (group)", () => {
-  it("lists both commands under Python's summary", async () => {
+  it("lists Python's commands and the two of memory-cloud v0.225.0 under its summary", async () => {
     const { code, out } = await run(["measure","--help"]);
     expect(code).toBe(0);
-    expect(out).toBe(pythonHelp("measure"));
+    // The page itself is fixed in typescriptHelp111.json.
+    const lines = pythonHelp("measure").split("\n");
+    const added = out.split("\n").filter((line) => !lines.map((l) => l.trim()).includes(line.trim()));
+    expect(added.map((line) => line.trim().split(/\s+/)[0])).toEqual(["list", "metrics", "record", "series"]);
+    expect(out.startsWith(lines.slice(0, 7).join("\n"))).toBe(true);
   });
 
   it("prints the group help on stderr with exit 2 when no command is given", async () => {

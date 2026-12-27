@@ -359,18 +359,35 @@ export function parseJsonObject(
   flag = "--details",
   example = DETAILS_EXAMPLE,
 ): Record<string, unknown> | undefined {
-  if (raw === undefined || !raw.trim()) return undefined;
-  let parsed: unknown;
-  try {
-    parsed = parseJsonLossless(raw);
-  } catch (e) {
-    if (!(e instanceof JsonDecodeError)) throw e;
-    throw new CliUsageError(`Invalid JSON for ${flag}: ${e.message}`);
-  }
+  const parsed = parseJsonFlag(raw, flag);
+  if (parsed === undefined) return undefined;
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
     throw new CliUsageError(`${flag} must be a JSON object, got ${pyTypeName(parsed)}. Example: ${flag} ${example}`);
   }
   return parsed as Record<string, unknown>;
+}
+
+/**
+ * {@link parseJsonObject} for an option that takes a JSON *array*
+ * (`remember --observations`); its items are the client's to check.
+ *
+ * @throws CliUsageError (exit 2) if the text is not JSON, or no array.
+ */
+export function parseJsonArray(raw: string | undefined, flag: string, example: string): unknown[] | undefined {
+  const parsed = parseJsonFlag(raw, flag);
+  if (parsed === undefined || Array.isArray(parsed)) return parsed;
+  throw new CliUsageError(`${flag} must be a JSON array, got ${pyTypeName(parsed)}. Example: ${flag} ${example}`);
+}
+
+/** A JSON option's value as `json.loads` reads it, or `undefined` when it is blank. */
+function parseJsonFlag(raw: string | undefined, flag: string): unknown {
+  if (raw === undefined || !raw.trim()) return undefined;
+  try {
+    return parseJsonLossless(raw);
+  } catch (e) {
+    if (!(e instanceof JsonDecodeError)) throw e;
+    throw new CliUsageError(`Invalid JSON for ${flag}: ${e.message}`);
+  }
 }
 
 /** The first NaN or ±Infinity in `value`, in the order a request body lists it. */

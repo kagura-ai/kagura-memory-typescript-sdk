@@ -883,6 +883,8 @@ export interface MemoryListItem {
    * when the memory has none; absent on older servers.
    */
   observed_at?: string | null;
+  /** The client registration that created the memory: {@link ReferenceMemory.source_ref}. */
+  source_ref?: string;
 }
 
 /**
@@ -970,6 +972,81 @@ export interface MeasurementSeries {
    * for those.
    */
   count: number;
+}
+
+/**
+ * Which units `listMeasurements` returns (request side only): `"all"`,
+ * `"unitless"` (recorded without a unit) or `"exact"` (the `unit` given).
+ */
+export type MeasurementUnitMode = "all" | "unitless" | "exact";
+
+/**
+ * One series of a context, from `listMeasurementMetrics` (memory-cloud
+ * v0.225.0+, memory-cloud#3344): an exact `(metric, unit)` pair. Units are
+ * never merged or converted, so `kg`, `KG` and no unit are three rows.
+ */
+export interface MeasurementMetric {
+  metric: string;
+  /** `null` for the observations recorded without a unit. */
+  unit: string | null;
+  /** The pair's observations the caller can read and the filters match. */
+  count: number;
+  /** The value observed last (of equal times, the highest id). */
+  latest_value: number;
+  /** When it was observed, ISO 8601 as the server sent it. */
+  latest_measured_at: string;
+}
+
+/**
+ * One page of the series a context holds, by metric then unit in byte
+ * order, unitless first. Keys come in this order; fields not named here
+ * are dropped.
+ */
+export interface MeasurementMetricList {
+  /** `"success"`, also when the server leaves it out. */
+  status: string;
+  metrics: MeasurementMetric[];
+  /** Rows on this page, not a total. */
+  count: number;
+  has_more: boolean;
+  /** Opaque; the `cursor` of the next page, `null` on the last. */
+  next_cursor: string | null;
+}
+
+/**
+ * One stored observation, from `listMeasurements` (memory-cloud v0.225.0+,
+ * memory-cloud#3344). Its `details` are not returned.
+ */
+export interface MeasurementObservation {
+  /** The `measurement_id` the write returned. */
+  id: string;
+  metric: string;
+  value: number;
+  /** `null` when the observation has no unit. */
+  unit: string | null;
+  /** ISO 8601 as the server sent it. */
+  measured_at: string;
+  /**
+   * The memory the observation was stored with (`remember`'s
+   * `observations`, memory-cloud#3345); `null` for one from
+   * `recordMeasurement`.
+   */
+  memory_id: string | null;
+}
+
+/**
+ * One page of observations, newest first (of equal times, the highest id
+ * first). Keys come in this order; fields not named here are dropped.
+ */
+export interface MeasurementList {
+  /** `"success"`, also when the server leaves it out. */
+  status: string;
+  measurements: MeasurementObservation[];
+  /** Rows on this page, not a total. */
+  count: number;
+  has_more: boolean;
+  /** Opaque; the `cursor` of the next page, `null` on the last. */
+  next_cursor: string | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -2278,6 +2355,18 @@ export interface RememberResult {
    */
   candidate?: Record<string, unknown>;
   /**
+   * The ids of the `observations` stored with the memory, in the order
+   * given (memory-cloud v0.225.0+, memory-cloud#3345); only on a write that
+   * carried some.
+   */
+  measurement_ids?: string[];
+  /**
+   * `true` when this `idempotencyKey` had already stored the same request:
+   * the ids are the first call's, and nothing was written or charged now
+   * (memory-cloud v0.225.0+, memory-cloud#3345).
+   */
+  replayed?: boolean;
+  /**
    * Plan dimensions at 80 % or more of their limit (memory-cloud v0.142.0+,
    * #2615); absent below 80 % (never `[]` or `null`), and shown at most
    * once an hour per workspace, dimension and level, so a missing key does
@@ -2378,6 +2467,19 @@ export interface ReferenceMemory {
    * is about that version.
    */
   origin?: string;
+  /**
+   * The verified client registration that created the memory (memory-cloud
+   * v0.225.0+, memory-cloud#3346): an opaque reference (`msrc_…`), the same
+   * for every memory one registration created in this workspace, or
+   * `"unknown"` when the server recorded none (every memory older than the
+   * feature). Set at creation and kept through edits by anyone. It names no
+   * user and no app (two installs of one app are two references) and grants
+   * nothing: it is a value for the `source_ref` filters of
+   * `listMatching`, `listMemories`, `listMeasurementMetrics` and
+   * `listMeasurements`. Absent from an older server. Not `source_type` /
+   * `source_uri`, which the writer declares.
+   */
+  source_ref?: string;
   /** `updateMemory`'s `expectedVersion` (v0.113.0+, #2043). */
   version?: number;
   supersede_candidate?: SupersedeCandidate | null;
@@ -3630,7 +3732,7 @@ export interface ChangesSinceResponse extends ContextEcho {
  * One row of {@link ListMatchingResponse}: `memory_id`, `summary`, `type`,
  * `importance`, `scope`, `tags`, `delivery_mode`, `source_type`,
  * `created_at`, `updated_at`, `version` (v0.113.0+), `observed_at` when set
- * (v0.127.0+) and `details` with `includeDetails`. Not checked beyond
+ * (v0.127.0+), `source_ref` (v0.225.0+) and `details` with `includeDetails`. Not checked beyond
  * being an object, as the Python SDK keeps these rows as dicts.
  */
 export interface ListedMemory {
@@ -3646,6 +3748,8 @@ export interface ListedMemory {
   updated_at?: string | null;
   version?: number;
   observed_at?: string;
+  /** The client registration that created the memory: {@link ReferenceMemory.source_ref}. */
+  source_ref?: string;
   details?: Record<string, unknown> | null;
   [key: string]: unknown;
 }

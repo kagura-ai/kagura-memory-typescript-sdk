@@ -1,5 +1,21 @@
 # SDK ↔ memory-cloud Compatibility
 
+## Unreleased
+
+Adds the measurement and memory-source surface of memory-cloud **0.225.0**.
+Every item needs that server; none changes what an older one returns, and
+`MIN_SERVER_VERSION` stays 0.75.0. Contract tests use mocked transports
+(`test/serverV0225.test.ts`); no call was made to a live server. Written
+before that server was released: check the table against the release first.
+
+| Server | Change | This SDK |
+|---|---|---|
+| 0.225.0 | MCP tools `list_measurement_metrics` and `list_measurements` (77 tools under `?profile=full`; `core` stays 22) ([memory-cloud#3344](https://github.com/kagura-ai/memory-cloud/issues/3344)) | `listMeasurementMetrics`, `listMeasurements`, `kagura-memory measure metrics` / `measure list`. A server without the tools answers `unknown_tool` (`KaguraError`). Neither tool is in `core`, but `tools/call` does not read the view |
+| 0.225.0 | REST twins `GET /api/v1/contexts/{context_id}/measurements/metrics` and `…/measurements` ([memory-cloud#3344](https://github.com/kagura-ai/memory-cloud/issues/3344)) | not wrapped: same rows, order and cursors as the tools |
+| 0.225.0 | `remember` takes `observations` and `idempotency_key`; the reply adds `measurement_ids`, and `replayed` on a repeat; error `idempotency_key_reused`; `remember_batch` items refuse both ([memory-cloud#3345](https://github.com/kagura-ai/memory-cloud/issues/3345)) | `RememberOptions.observations` / `idempotencyKey`, `RememberResult.measurement_ids` / `replayed`; the error is a `KaguraError` with that `code`. An older server refuses the arguments (`invalid_argument`, from 0.82.0) or, before 0.82.0, stores the memory without the observations |
+| 0.225.0 | `tags` / `tags_match` on both measurement lists, `memory_id` on an observation row; an observation of a memory the caller cannot read now is left out, of `recall_series` too ([memory-cloud#3345](https://github.com/kagura-ai/memory-cloud/issues/3345)) | `tags` / `tagsMatch`, `MeasurementObservation.memory_id` (`null` when there is none); `recallSeries` is unchanged |
+| 0.225.0 | `source_ref` on `reference`'s memory, on `list` rows and on `GET /api/v1/memory/list` rows; a `source_ref` filter on `list`, on that route and on both measurement lists; `recall` refuses it ([memory-cloud#3346](https://github.com/kagura-ai/memory-cloud/issues/3346)) | `source_ref` on `ReferenceMemory`, `ListedMemory`, `MemoryListItem`; `sourceRef` on `listMemories` and the two lists, `filters.source_ref` on `listMatching`. An older server refuses it on `list` (`validation_error`) but **ignores** it on `listMemories`, which then returns an unfiltered page |
+
 ## 0.30.0
 
 **Min memory-cloud:** 0.75.0 — checked against memory-cloud up to **0.214.0** (parity target: the Python SDK and CLI 0.44.0, checked up to 0.142.0; the new surface follows memory-cloud's own contract at 0.214.0).
