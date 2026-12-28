@@ -174,6 +174,8 @@ const PYTHON_EXAMPLES: ReadonlyArray<readonly [string, readonly string[]]> = [
     "    kagura-memory list --filters '{\"type\": [\"tech-debt\"], \"tags\": [\"status:open\"]}'",
     "    kagura-memory list --filters '{\"details.status\": \"open\"}' --order-by created_at",
     "    kagura-memory list --order-by observed_at --direction asc --details",
+    // Newer than the Python CLI 0.44.0 (memory-cloud v0.225.0).
+    "    kagura-memory list --source-ref unknown",
   ]],
   // Newer than the Python CLI 0.44.0 (memory-cloud v0.225.0).
   ["measure list", [

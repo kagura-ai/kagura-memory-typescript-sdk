@@ -359,7 +359,11 @@ export interface RememberObservation {
   value: number;
   /** Display unit, e.g. `"kg"` (1-32 characters). */
   unit?: string;
-  /** Observation time, as {@link RecordMeasurementOptions.measuredAt}. Omit for the memory's creation time. */
+  /**
+   * Observation time, as {@link RecordMeasurementOptions.measuredAt}. Omit
+   * for the memory's creation time: observations without one are dated one
+   * microsecond apart, so several values of one metric keep the order given.
+   */
   measuredAt?: string | Date;
 }
 
@@ -474,7 +478,7 @@ export interface RememberOptions {
    * memory is: forgetting it hides them, restoring it brings them back.
    * Needs {@link idempotencyKey}. Each metric, value and unit is checked
    * before any request, as {@link KaguraClient.recordMeasurement} checks
-   * its own. Not for a stored conversation turn (the server refuses it). A
+   * its own. Not for a memory of type `conversation` (the server refuses it). A
    * server before v0.82.0 stores the memory **without** them.
    */
   observations?: readonly RememberObservation[];
@@ -483,9 +487,11 @@ export interface RememberOptions {
    * v0.225.0+, memory-cloud#3345): 1-128 characters of `A-Z a-z 0-9 . _ : -`,
    * your own, one per write. The same key with the same request returns the
    * first call's ids with `replayed: true` and writes nothing; with another
-   * request it throws {@link KaguraError} with `code`
-   * `"idempotency_key_reused"`. The key is yours in this context and holds
-   * while the memory exists. The server refuses it without `observations`.
+   * request (another observation order included) it throws
+   * {@link KaguraError} with `code` `"idempotency_key_reused"` and writes
+   * nothing. The key is yours in this context and holds while the memory
+   * exists, in the trash included; a context merge does not copy it. The
+   * server refuses it without `observations`.
    */
   idempotencyKey?: string;
 }
@@ -1110,9 +1116,9 @@ export interface ListMemoriesOptions {
   /**
    * Only memories created by one client registration: a row's `source_ref`,
    * or `"unknown"` for those with none recorded (memory-cloud v0.225.0+,
-   * memory-cloud#3346). Sent as the `source_ref` query parameter only when
-   * set. An older server ignores it and returns an unfiltered page: rows
-   * without a `source_ref` key say so.
+   * memory-cloud#3346); any other value is refused (HTTP 422). Sent as the
+   * `source_ref` query parameter only when set. An older server ignores it
+   * and returns an unfiltered page: rows without a `source_ref` key say so.
    */
   sourceRef?: string;
 }
@@ -1350,16 +1356,17 @@ export interface RecallSeriesOptions {
  */
 export interface MeasurementMemoryFilters {
   /**
-   * The memory's tags, by exact spelling (memory-cloud#3345): it carries
-   * any of them, or every one with `tagsMatch: "all"`. An empty list is the
-   * server's to refuse.
+   * The memory's current tags, by exact spelling (memory-cloud#3345): it
+   * carries any of them, or every one with `tagsMatch: "all"`. The server
+   * refuses an empty list and more than 50 tags (`validation_error`).
    */
   tags?: readonly string[];
   /** `"any"` (server default) or `"all"`; needs `tags`. */
   tagsMatch?: "any" | "all";
   /**
    * The memory's `source_ref` (`ReferenceMemory.source_ref`), or
-   * `"unknown"` for memories with no recorded source (memory-cloud#3346).
+   * `"unknown"` for memories with no recorded source (memory-cloud#3346);
+   * the server refuses any other value (`validation_error`).
    */
   sourceRef?: string;
 }
@@ -1390,11 +1397,12 @@ export interface ListMeasurementsOptions extends MeasurementMemoryFilters {
   unit?: string;
   /**
    * Observed at or after: an ISO 8601 string sent as given (naive = UTC) or
-   * a `Date`. Unlike {@link RecallSeriesOptions}, no bound has a default
-   * and the window has no maximum.
+   * a `Date`. Nothing else is read: no Unix time, no `"7d"`
+   * (`validation_error`). Unlike {@link RecallSeriesOptions}, no bound has a
+   * default and the window has no maximum.
    */
   start?: string | Date;
-  /** Observed before (exclusive), in the same forms. */
+  /** Observed before (exclusive), in the same forms; later than `start`. */
   end?: string | Date;
   /** `next_cursor` of the previous page; send the same filters with it. */
   cursor?: string;
@@ -1502,9 +1510,10 @@ export interface ListMatchingOptions {
    * `observed_after` / `observed_before` (v0.127.0+), `event_after`
    * (inclusive) / `event_before` (exclusive; v0.152.0+: a memory matches when
    * its event range overlaps the window, one without an event date never
-   * does), `source_uri_prefix`, `source_ref` (a memory's `source_ref`, or
-   * `"unknown"` for one with none recorded; v0.225.0+, `list` only:
-   * `recall` refuses it), `trust_tier: "trusted"`, and `details.<key>` — a scalar matched with
+   * does), `source_uri_prefix`, `source_ref` (one memory's `source_ref`, or
+   * `"unknown"` for memories with none recorded, never a list; v0.225.0+,
+   * and not a filter of `recall`, which refuses it), `trust_tier:
+   * "trusted"`, and `details.<key>` — a scalar matched with
    * its stored JSON type (`2` is not `2.0` or `"2"`; v0.96.0+). The server
    * refuses an unknown filter (`validation_error`). Sent when set, `{}`
    * included.
@@ -1570,7 +1579,7 @@ export interface ListMatchingOptions {
  * those servers set them on {@link RememberBatchOptions} instead.
  *
  * `observations` and `idempotency_key` are {@link KaguraClient.remember}'s
- * only: the server refuses an item that carries either.
+ * only: an item that carries either fails with `invalid_argument`.
  */
 export interface RememberBatchItem {
   summary: string;
@@ -3647,9 +3656,10 @@ export class KaguraClient {
    * memory-cloud#3345) the memory and its numbers are one write, all or
    * nothing, and the reply names them in `measurement_ids`. When a call
    * ends without an answer (a timeout, a dropped connection), repeat it
-   * with the same key: the reply is the first call's, `replayed: true`, or
-   * the write that had not happened. A repeat does not redo the links and
-   * the `supersedes` edge the first call may have left out.
+   * with the same key: the reply is the first call's ids with `replayed:
+   * true`, or the write that had not happened. A repeat writes and charges
+   * nothing; it does not redo the links and the `supersedes` edge the first
+   * call may have left out.
    *
    * @throws Error before any request if `tags` holds more than 50 tags or
    *   a tag longer than 100 characters (the caps memory-cloud v0.82.0+
@@ -4117,6 +4127,10 @@ export class KaguraClient {
    * (`validation_error`).
    *
    * An older server answers `unknown_tool`, as for {@link recordMeasurement}.
+   * This and {@link listMeasurements} call the MCP tools, as the rest of the
+   * measurement lane does; the REST twins (`GET
+   * /api/v1/contexts/{context_id}/measurements/metrics` and
+   * `…/measurements`) answer the same rows and cursors and are not wrapped.
    *
    * @throws Error before any request when `tags` is not a list of strings.
    * @throws KaguraNotFoundError if the context is not found.
@@ -4154,8 +4168,9 @@ export class KaguraClient {
    *   `Date`, or `tags` is not a list of strings.
    * @throws KaguraNotFoundError if the context is not found.
    * @throws KaguraError for a refused filter or cursor (`validation_error`:
-   *   a `unitMode` that does not fit `unit`, a `start` not before `end`),
-   *   and `unknown_tool` from an older server.
+   *   a `unitMode` that does not fit `unit`, a `start` or `end` that is not
+   *   ISO 8601, a `start` not before `end`), and `unknown_tool` from an older
+   *   server.
    * @throws KaguraResponseError if the result is not a `MeasurementList`
    *   (`operation` `"list_measurements"`).
    */
@@ -5609,8 +5624,15 @@ export class KaguraClient {
   }
 
   /**
-   * Merge memories from one context into another. Both contexts must use
+   * Copy every memory of one context into another. Both contexts must use
    * the same embedding model and belong to the same workspace.
+   *
+   * The reply comes back as sent; `merged` counts the memories. From
+   * memory-cloud v0.225.0 (memory-cloud#3345) the measurements are copied
+   * too, those stored with a memory under its copy, and
+   * `merged_observations` counts them (absent from an older server, which
+   * copies none). `remember`'s idempotency keys are not copied, and a second
+   * merge copies everything again.
    *
    * @throws Error if sourceId and targetId are the same.
    */
@@ -6790,8 +6812,8 @@ export class KaguraClient {
    * events stay unhandled. Loop only while `status` is `"in_progress"`;
    * `"blocked"` means only such memories are left and calling again first
    * restores none of them: free space first (see `blocked.remedies`:
-   * `cleanup`, then `upgrade` where billing offers one or `admin` where it
-   * does not), then make the same call. A dry run forecasts the block, and an
+   * `cleanup`, then `admin` on a deployment without billing; before v0.221.0
+   * `upgrade` with one), then make the same call. A dry run forecasts the block, and an
    * `in_progress` reply carries it while other work remains.
    *
    * `dry_run` is always sent, `true` unless `dryRun: false`, so the

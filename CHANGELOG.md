@@ -6,7 +6,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-Follows the measurement and memory-source changes of memory-cloud v0.225.0.
+Follows memory-cloud v0.215.0 – v0.225.0 (checked against v0.225.0).
 Additive: nothing is removed or changes type.
 
 ### Added
@@ -23,16 +23,28 @@ Additive: nothing is removed or changes type.
   memory-cloud#3345): a memory and up to 50 numbers in one write, safe to
   repeat with the same key. The reply carries `measurement_ids`, and
   `replayed: true` on a repeat; `MeasurementObservation.memory_id` names the
-  memory. `kagura-memory remember --observations JSON --idempotency-key KEY`.
+  memory. A key that already stored a different request throws `KaguraError`
+  with `code` `"idempotency_key_reused"`. `kagura-memory remember
+  --observations JSON --idempotency-key KEY`.
 - `tags` / `tagsMatch` on the two measurement lists (v0.225.0+,
   memory-cloud#3345), about the memory an observation was stored with;
   `--tags` / `--tags-match` on the two commands.
 - `source_ref` on `ReferenceMemory`, `ListedMemory` and `MemoryListItem`
   (v0.225.0+, memory-cloud#3346): an opaque reference to the client
   registration that created the memory, or `"unknown"`. `sourceRef` filters
-  `listMemories` and the two measurement lists (`--source-ref` on their
-  commands), `filters.source_ref` filters `listMatching`. `recall` refuses
-  the filter.
+  `listMemories` and the two measurement lists, `filters.source_ref` filters
+  `listMatching`; `--source-ref` on `list`, `measure metrics` and `measure
+  list`. `recall` refuses the filter.
+
+### Changed
+
+- Docs: `mergeContexts` copies measurements too and its reply counts them in
+  `merged_observations` (v0.225.0+, memory-cloud#3345); from v0.221.0
+  (memory-cloud#3328) `remedies` no longer holds `upgrade`, and
+  `cleanup_url` is sent on REST only, so `cleanupUrl` is `null` on MCP: use
+  `help`; the lint code `content_long` (v0.218.0+).
+- `setup --help`: `--tool-profile` gives the tool counts of v0.225.0 (22 in
+  `core`, 77 in all) and no longer says the server knows only four names.
 
 ## [0.30.0] - 2026-12-22
 

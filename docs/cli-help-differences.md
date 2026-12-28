@@ -39,7 +39,7 @@ The audit test also checks that no registered command escapes this comparison.
 | `forget` | Usage/description wording: the first paragraph names `kagura-memory restore MEMORY_ID` (memory-cloud#3216, #181). |
 | `guardrails digest` | option text, metavar, default wording, or switch grouping: `--profile TEXT`. |
 | `ingest` | Python's optional URL/local-file ingest command is not implemented in this SDK; it is absent from the root list. |
-| `list` | option text, metavar, default wording, or switch grouping: `--order-by [updated_at\|created_at\|importance\|observed_at\|event_start]`, `--order-by [updated_at\|created_at\|importance\|observed_at]`. |
+| `list` | option text, metavar, default wording, or switch grouping: `--order-by [updated_at\|created_at\|importance\|observed_at\|event_start]`, `--order-by [updated_at\|created_at\|importance\|observed_at]`; `--source-ref TEXT` added, with an example (memory-cloud#3346). |
 | `measure` | subcommand list (`list` and `metrics`, memory-cloud#3344). |
 | `measure list` | Not in Python 0.44.0 (memory-cloud v0.225.0, memory-cloud#3344); its complete output is fixed in the exception fixture. |
 | `measure metrics` | Not in Python 0.44.0 (memory-cloud v0.225.0, memory-cloud#3344); its complete output is fixed in the exception fixture. |
@@ -159,11 +159,15 @@ paragraph about them and the `--verbosity minimal --max-chars 2000` example
 are fixed in the exception fixture, and the audit test reads recall's
 `--max-chars` range from its list of ranges newer than the oracle.
 
-`measure metrics`, `measure list` and `remember`'s `--observations` /
-`--idempotency-key` (memory-cloud v0.225.0, memory-cloud#3344 – #3346) are
-newer than the oracle: the audit test lists the two commands as newer, and
-all four pages, the `measure` group's included, are fixed in the exception
-fixture.
+`measure metrics`, `measure list`, `remember`'s `--observations` /
+`--idempotency-key` and `list`'s `--source-ref` (memory-cloud v0.225.0,
+memory-cloud#3344 – #3346) are newer than the oracle: the audit test lists
+the two commands as newer, and all five pages, the `measure` group's
+included, are fixed in the exception fixture.
+
+The `--tool-profile` help of the four `setup` pages gives the tool counts of
+memory-cloud v0.225.0 (22 in `core`, 77 in all) and no longer says that the
+server knows only four names.
 
 In particular, setup describes the Node integration actually installed:
 Python's hooks, slash commands and Python-process entry forms are not promised.

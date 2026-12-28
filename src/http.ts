@@ -361,9 +361,10 @@ export function readAddToolsFlag(values: readonly string[]): { names: string[] }
 
 /**
  * Validate a tool profile name (`?profile=`) — Python's
- * `normalize_tool_profile`. memory-cloud knows `core` and `full`, and from
- * v0.158.0 `google` and its alias `microsoft`, and fails `tools/list` for
- * any other name, so that list is left to the server.
+ * `normalize_tool_profile`. memory-cloud knows `core` and `full`, from
+ * v0.158.0 `google` and its alias `microsoft`, and whatever a later version
+ * adds, and fails `tools/list` for a name it does not know, so that list is
+ * left to the server.
  * Refused here is what breaks an entry before the server sees it: a blank
  * name, and one starting with `-`, which a stored proxy argv would read as
  * a flag.

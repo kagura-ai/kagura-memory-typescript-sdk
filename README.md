@@ -35,7 +35,7 @@ runtime dependencies — the one optional peer dependency, for
 unless you ask for it.
 
 Targets memory-cloud **v0.75.0** (`MIN_SERVER_VERSION`) and is checked
-against memory-cloud up to **v0.214.0**; the Python SDK 0.44.0, its
+against memory-cloud up to **v0.225.0**; the Python SDK 0.44.0, its
 parity target, is checked up to v0.142.0 (v0.143.0 changes nothing a
 client sees), and its own `MIN_SERVER_VERSION` stays at an advisory
 0.17.1. `checkServerVersion()` warns, and never throws, on an older
@@ -251,6 +251,7 @@ npx kagura-memory changes 7d --until 1d   # days back instead of ISO 8601 (v0.21
 npx kagura-memory changes 2026-11-04T09:00:00Z --by-me   # what you wrote since then (v0.93.0+; --by-me v0.114.0+)
 npx kagura-memory list --filters '{"type": "task", "details.status": "open"}' --order-by created_at   # exact filters, a total, no ranking
 npx kagura-memory list --filters '{"event_after": "2026-10-01", "event_before": "2026-11-01"}' --order-by event_start   # by the event's own date (v0.152.0+)
+npx kagura-memory list --source-ref unknown   # by the client that created a memory (v0.225.0+)
 npx kagura-memory forget --ids "$ID1,$ID2"   # one row per id: deleted / skipped / error (v0.117.0+)
 npx kagura-memory restore MEM_UUID   # bring back a memory forget deleted, wherever it lives (v0.208.0+)
 npx kagura-memory measure record <context-id> weight_kg 71.5 --unit kg
@@ -680,10 +681,10 @@ profile) `describe_tools` and `guide` are refused at `tools/call` too, so
 `unknown_tool` there. That view also trims replies: the server drops the
 sentences of its own `help`, `hint` and `message` text that point at another
 tool, and `recall` makes no learning writes. `--tool-profile NAME` (every harness; memory-cloud
-v0.73.0+) sets `profile`; the server knows `core`, `full`, `google` and
-`microsoft` (case-sensitive; the last two need v0.158.0+) and fails
-`tools/list` for any other name, which leaves the harness with no Kagura
-tools. Setup leaves that check to the server and refuses only a blank name
+v0.73.0+) sets `profile`, for example `core`, `full`, `google` or
+`microsoft` (case-sensitive; the last two need v0.158.0+). The server fails
+`tools/list` for a name it does not know, which leaves the harness with no
+Kagura tools. Setup leaves that check to the server and refuses only a blank name
 or one starting with `-` (exit 2), as Python does.
 `--add-tools NAME[,NAME…]` (every harness; v0.129.0+; may
 repeat) lists more tools on top of the profile: trimmed, de-duplicated,
@@ -1586,7 +1587,7 @@ try {
   await client.remember({ contextId, summary: "s", content: "..." });
 } catch (e) {
   if (e instanceof KaguraCapacityLockedError) {
-    console.log(`over by ${e.overMemories} memories; clean up at ${e.cleanupUrl}`);
+    console.log(`over by ${e.overMemories} memories; ${e.help}`);
   } else if (e instanceof KaguraServiceUnavailableError) {
     console.log(`retry in ${e.retryAfter ?? "a few"} s (${e.reason})`);
   } else if (e instanceof KaguraError && e.code === "payload_too_large") {
@@ -1606,7 +1607,7 @@ keyed on the error code and the envelope's fields, never on the message:
 | `KaguraNotFoundError` | missing contexts/memories/reports/agents/bindings, and `rollbackSession`'s `session_not_found` (on `updateSearchConfig`, a missing context is a `KaguraPermissionError` instead) | — |
 | `KaguraFeatureNotAvailableError` | MCP `plan_required` / `feature_not_available`; REST 403 `FEAT-001` — the plan lacks a feature, or it is switched off. From memory-cloud v0.100.0 also a plan that dropped below what the workspace holds: `feature` `"members"` on every workspace route for a member without a seat, `"contexts"` on a content write into a context without a writable slot (`limit` / `current` in `details`) | `feature`, `requiredPlan`, `requiredPlanDisplay`, `currentPlan`, `gate` |
 | `KaguraQuotaError` | MCP `quota_exceeded` / `CONNECTOR-001`, and `rate_limit_exceeded`, the daily MCP call cap every non-read-only tool checks (`quotaType` `api_mcp_daily`, `resetsAt` the next UTC midnight); REST `QUOTA-001`, `QUOTA-002` and `CONNECTOR-001` (the resource-token and connector seat caps answer **403**); any other 429 from a REST client but `SecretClient` | `quotaType`, `current`, `limit`, `usedToday`, `resetsAt`, `retryAfter`, and the plan fields above |
-| `KaguraCapacityLockedError` | memory-cloud v0.99.0+: a Free workspace over its capacity — MCP `capacity_locked`, REST 403 `CAPACITY-001` (`details.gate` `"capacity"`). Search and saving are refused until it is cleaned up or re-subscribed; listing, deleting, export and `getUsage` keep working. Neither a quota nor a plan gate, so it extends neither class. A caller outside the locked workspace (a public context) gets every figure `null` | `cleanupUrl`, `memoryCount`, `memoryLimit`, `overMemories`, `usedBytes`, `storageLimitBytes`, `overBytes`, `gate` (`"capacity"`) |
+| `KaguraCapacityLockedError` | memory-cloud v0.99.0+: a Free workspace over its capacity — MCP `capacity_locked`, REST 403 `CAPACITY-001` (`details.gate` `"capacity"`). Search and saving are refused until it is cleaned up or re-subscribed; listing, deleting, export and `getUsage` keep working. Neither a quota nor a plan gate, so it extends neither class. A caller outside the locked workspace (a public context) gets every figure `null` | `cleanupUrl` (REST only from v0.221.0: `null` on MCP), `memoryCount`, `memoryLimit`, `overMemories`, `usedBytes`, `storageLimitBytes`, `overBytes`, `gate` (`"capacity"`) |
 | `KaguraAuthError` | HTTP 401; and from memory-cloud v0.79.0 an OAuth token that lacks the scope a call needs (HTTP 403 `insufficient_scope`): `memory:read` for the read-only tools, `recall` and `getAgentBootstrap`, `memory:write` for every other tool, so a `kagura-memory auth login --read-only` profile gets it on every write. The message names the scope and the re-login | `code` `"insufficient_scope"`, `details.required_scope` |
 | `KaguraServiceUnavailableError` | any HTTP 503 from `/mcp` or a REST route (the OAuth endpoints keep their own errors): `/mcp`'s `temporarily_unavailable` (the credential could not be verified, v0.82.0+) and its JSON-RPC transport failures (a dependency down or timed out), REST `DB-002` (the database unavailable). A `KaguraConnectionError`, so existing handlers keep catching it | `retryAfter` (the `Retry-After` header, else `data.retry_after_seconds`; `null` on a write whose outcome is unknown), `reason` (REST `details.reason`, else the MCP `cause`, else the code) |
 | `KaguraFileScanPendingError` | memory-cloud v0.160.0+: `FilesClient.downloadUrl` for a file whose malware scan has not finished — REST 409 `SCAN-001`, with `Retry-After: 30`. The same call succeeds once the scan says clean; the SDK does not retry. A `KaguraConnectionError`, the class this 409 had before, so existing handlers keep catching it; `retryable` is `true` | `retryAfter` (the `Retry-After` header; `null` when absent or not a number of seconds), `fileId`, `scanStatus` (`"pending"`), read from `details` |
@@ -1618,7 +1619,7 @@ keyed on the error code and the envelope's fields, never on the message:
 | `KaguraStoreTurnsOffError` | memory-cloud v0.195.0+: a `conversation` write (`remember`, `updateMemory({ externalId })`, or an edit giving a memory the type `conversation`) to a context that does not store turns — MCP `conflict` with `details.reason` `"store_turns_off"`; nothing stored. Stop sending turns for the session; do not retry. `code` stays `"conflict"`. `rememberBatch` reports it on the item's row (`error` `"conflict"`, `reason` `"store_turns_off"`) instead | — |
 | `KaguraStoreTurnsNoticeError` | deprecated (SDK 0.25.0): memory-cloud v0.193.0 – v0.194.x answered `setStoreTurns({ enabled: true })` without a current `ack` with REST 409 `RES-002`, `details.reason` `"store_turns_notice_required"`. The SDK no longer turns the setting on, so it is not thrown; kept so imports compile | `notice`, `noticeVersion` |
 | `KaguraPermissionError` | MCP `permission_denied` — usually the caller's role is too low. `updateSearchConfig` also sends it for a context that does not exist or that the caller cannot see. Only some tools send a role — `updateSearchConfig`, `updateContext`, `deleteContext`, the file tools and the analysis tools do not — so `requiredRole` is often `null`, and on `updateSearchConfig` it cannot tell a missing context from a role denial | `requiredRole` |
-| `KaguraError` | any other code — `payload_too_large` among them, a memory over 1 MB on MCP (memory-cloud v0.108.0+; it replaced `quota_exceeded` there, and REST keeps `429 QUOTA-001`): no plan lifts it, so it is no quota. Also `edge_exists` (v0.126.0+), an `acceptSupersedeCandidate` that met a different declared edge between the pair (nothing written), and `dedupe_unavailable` (v0.93.0+), a `dedupe: "check"` that could not run | `code`, `details` (`limit` / `actual` for `payload_too_large`, `existing_edge` for `edge_exists`) |
+| `KaguraError` | any other code — `payload_too_large` among them, a memory over 1 MB on MCP (memory-cloud v0.108.0+; it replaced `quota_exceeded` there, and REST keeps `429 QUOTA-001`): no plan lifts it, so it is no quota. Also `edge_exists` (v0.126.0+), an `acceptSupersedeCandidate` that met a different declared edge between the pair (nothing written), `dedupe_unavailable` (v0.93.0+), a `dedupe: "check"` that could not run, and `idempotency_key_reused` (v0.225.0+), a `remember` whose `idempotencyKey` already stored a different request (nothing written; use a new key) | `code`, `details` (`limit` / `actual` for `payload_too_large`, `existing_edge` for `edge_exists`) |
 
 The codes the SDK types, by surface:
 
@@ -1638,6 +1639,7 @@ The codes the SDK types, by surface:
 | `timeout`, `service_unavailable` (JSON-RPC `data.error`) | MCP 503 | `KaguraServiceUnavailableError` | v0.82.0+ |
 | `DB-002` (`details.reason`: `pool_exhausted`, `connection_refused`, `database_error`, `deadlock`) | REST 503 | `KaguraServiceUnavailableError` | v0.104.0+ (`deadlock` v0.105.0) |
 | `payload_too_large` (`limit`, `actual`) | MCP | `KaguraError` | v0.108.0+ |
+| `idempotency_key_reused` (`remember` with `observations`; REST answers 409 `RES-002`, which this SDK does not call) | MCP | `KaguraError` | v0.225.0+ |
 | `SCAN-001` (`Retry-After`; `details.file_id`, `details.scan_status`) | REST 409 | `KaguraFileScanPendingError` | v0.160.0+ |
 | `SCAN-002` (`details.file_id`, `details.scan_status`) | REST 409 | `KaguraFileBlockedError` | v0.160.0+ |
 | `invalid_request`, `invalid_client`, `invalid_scope` (`device/authorize`) | OAuth | `KaguraAuthError`, `error_description` in the message and `details` | v0.78.0+ |
@@ -1974,16 +1976,19 @@ for (const hit of (await client.recall({ contextId, query: "deploy target" })).r
 
 From memory-cloud v0.225.0 a `reference` memory and the rows of
 `listMatching` and `listMemories` carry `source_ref`: an opaque reference
-(`msrc_…`) to the client registration that created the memory, or
-`"unknown"` when the server recorded none, as for a memory older than the
-feature or written in the web UI. The server takes it from the credential, never from what a
+(`msrc_` and 22 letters or digits) to the client registration that created
+the memory, or `"unknown"` when the server recorded none: for a memory older
+than the feature, or one written in the web app, with a resource token or by
+a server job. The server takes it from the credential, never from what a
 client says about itself, sets it once at creation, and keeps it through
-edits by anyone.
+edits by anyone, forget and restore, and a context merge. `updateMemory`'s
+reply does not carry it.
 
-One registration in one workspace is one reference. Two installs of the same
-app, or an app registered again, are two; an API key keeps its reference
-when it is regenerated. It names no app and no user, and it grants nothing.
-It is a value to filter by:
+One registration in one workspace is one reference: an OAuth client, an API
+key, or the agent a key is bound to, so two keys of one agent share one. Two
+installs of the same app, or an app registered again, are two; an API key
+keeps its reference when it is regenerated. It names no app and no user, and
+it grants nothing. It is a value to filter by, one reference or `"unknown"`:
 
 ```ts
 const { memory } = await client.reference({ contextId, memoryId });
@@ -1991,8 +1996,10 @@ const sameClient = await client.listMatching({ contextId, filters: { source_ref:
 const unrecorded = await client.listMemories({ contextId, sourceRef: "unknown" });
 ```
 
-`recall` rows do not carry it, and `recall` refuses a `source_ref` filter
-(`validation_error`).
+Any other value is refused, a list included. `recall` rows do not carry it,
+and `recall` refuses a `source_ref` filter (`validation_error`). On the
+command line: `list --source-ref`, `measure metrics --source-ref` and
+`measure list --source-ref`.
 
 #### Supersede suggestions
 
@@ -2083,7 +2090,7 @@ and returns it as sent.
 | `describeTools` | The tools this MCP URL's `tools/list` leaves out (`query` narrows them), or with `names` (≤ 20) their full definitions, and which URL query lists more. |
 | `guide` | Sections of the server's tool manual: `guide(["recall", "remember.dedupe"])` (≤ 20 topics; omit for the index). Unknown names come back in `unknown`. |
 | `listRevisions` | One memory's revision log, newest first (v0.113.0+): `created` / `updated` (with `changed_fields`) / `forgotten` / `restored`, each with the version after it; `writer` is `api`, `rollback`, `erasure` or, from v0.213.0, `sleep` (Sleep's lane picker changed the memory's type or put it back, or the user's yes to one of Sleep's questions given outside the web UI did; other Sleep changes write no event). |
-| `rollbackSession` | Plan (`dryRun`, **default `true`, always sent**) or undo what one `sessionId` wrote, or what you wrote in a `since` / `until` window of at most 7 days (v0.114.0+). A memory someone else changed since, Sleep merged or you may not write is skipped with a `cause`, never half-reverted. `status: "in_progress"` with `remaining > 0` means call again with the same arguments. From memory-cloud v0.209.0 a forgotten memory the plan's memory limit has no room for stays deleted and is reported in `blocked` (`SessionRollbackBlocked`: `cause`, `count`, `current`, `limit`, `remedies`; also on a dry run, on an `in_progress` reply and on `KaguraPartialSessionRollbackError.blocked`), with `summary.blocked` / `summary.blocked_items`; `status: "blocked"` means only those are left: free space first (see `blocked.remedies`: `cleanup`, then `upgrade` where billing offers one or `admin` where it does not), then make the same call. Loop only while `in_progress`. |
+| `rollbackSession` | Plan (`dryRun`, **default `true`, always sent**) or undo what one `sessionId` wrote, or what you wrote in a `since` / `until` window of at most 7 days (v0.114.0+). A memory someone else changed since, Sleep merged or you may not write is skipped with a `cause`, never half-reverted. `status: "in_progress"` with `remaining > 0` means call again with the same arguments. From memory-cloud v0.209.0 a forgotten memory the plan's memory limit has no room for stays deleted and is reported in `blocked` (`SessionRollbackBlocked`: `cause`, `count`, `current`, `limit`, `remedies`; also on a dry run, on an `in_progress` reply and on `KaguraPartialSessionRollbackError.blocked`), with `summary.blocked` / `summary.blocked_items`; `status: "blocked"` means only those are left: free space first (see `blocked.remedies`: `cleanup`, then `admin` on a deployment without billing; before v0.221.0 `upgrade` with one), then make the same call. Loop only while `in_progress`. |
 
 **`bootstrap`'s two formats.** `format: "index"` (v0.115.0+) gives pointer
 rows: pinned keeps its text, but guardrail, upcoming and change rows carry
@@ -2183,8 +2190,8 @@ dimension — `memories` (live memories), `memories_per_day` or
 `mcp_calls_per_day` — with `used`, `limit`, `percentage` (rounded down to
 one decimal), `plan` (absent when the server could not resolve it),
 `remedies` (`cleanup` for the total cap or `wait` for a daily one, then
-`upgrade` when a higher tier raises that cap, or `admin` on a deployment
-without billing), `help` (what to do and what fails at 100 %) and, on the
+`admin` on a deployment without billing or, before v0.221.0, `upgrade` when a
+higher tier raises that cap), `help` (what to do and what fails at 100 %) and, on the
 daily dimensions, `resets_at` (the next UTC midnight). Below 80 % the key
 is absent. `bootstrap` carries it on every call (no hourly throttle)
 within a quarter of its `maxChars`: past that, `help` stays on the most
@@ -2348,7 +2355,7 @@ the counterpart to `recall`'s probabilistic search.
 | `getStoreTurns` | The `store_turns` setting of a context over REST (`GET /api/v1/contexts/{id}/store-turns`, memory-cloud v0.193.0+, read access): `enabled`, `send`, `reason`, `type`, the retention periods, `turn_count`, from v0.194.0 `unjudged_count` (of those, the turns the user-fact mark has not judged yet; a daily catch-up judges them later, so the count promises no judgement) and `unjudged_hold_days` (days past the retention period such a turn is kept where the mark runs; `0`: removed at the period), `can_change` / `disabled_reason` (from v0.195.0 `"web_session"` for an API key or OAuth token that could otherwise turn it on: a person does it in the web UI), `can_turn_off` (v0.195.0+) and the notice with its `notice_version` (`StoreTurns`; `"2"` from v0.194.0, `"3"` from v0.195.0). A server before v0.193.0 answers `KaguraNotFoundError`. |
 | `setStoreTurns` | Turn it off or set its retention period over REST (`PUT`, with a user credential): `enabled: false` (from v0.195.0 also the creator of the private context whatever their workspace role, and while the workspace is over its capacity) and `turnRetentionDays` (1–365, or `null` to reset it to the deployment's default; context owner or workspace owner/admin; set only here or in the web UI). `enabled: true` throws before any request (from v0.195.0 an API key or OAuth token cannot turn it on; `ack` was removed in SDK 0.25.0). A role or agent-credential refusal is a `KaguraPermissionError`. |
 | `deleteContext` | Delete by id. Locked contexts are refused. |
-| `mergeContexts` | Move memories between contexts. Both must share an embedding model and workspace. |
+| `mergeContexts` | Copy every memory of one context into another; `deleteSource: true` then soft-deletes the source. Both must share an embedding model and workspace. The reply comes back as sent: `merged` counts the memories and, from memory-cloud v0.225.0, `merged_observations` the measurements copied with them (an older server copies none). `remember`'s idempotency keys are not copied, and a second merge copies everything again. |
 | `updateSearchConfig` | Hybrid-search weights (must sum to 1.0 ±0.01), reranking (`useRerank`, which a `recall` that omits it follows) and the reranker (`voyage`, `cohere` or `self_hosted`), reinforce re-rank (`reinforceEnabled`, `reinforceMaxBoost`, `reinforceRequireHostArbitration`) and query routing (`routingMode`). `fusion` (v0.178.0+, sent only when set, not checked locally) picks how hybrid recall fuses its two legs: `auto` (the default: `weighted` when the weights are not 0.6 / 0.4, else the deployment's `HYBRID_FUSION`), `rrf` (suits conversation and work history) or `weighted` (with a higher `semanticWeight`, suits documents and manuals); the server refuses another value with `invalid_search_config`, a server from v0.82.0 to v0.177.x refuses the argument with `invalid_argument`, and one before v0.82.0 ignores it (success, nothing stored). The weights and reranker settings need context editor or above (`KaguraPermissionError`); a context that does not exist, or that the caller cannot reach, throws `KaguraNotFoundError` (`context_not_found`, v0.126.0+; older servers answered `permission_denied`). Returns the whole updated `config`, the only place the reinforce and routing fields come back; it also carries the content-chunk state (`content_chunks_enabled`, `_effective`, `_supported`, `_can_change`, `_disabled_reason`, `_in_use`, `_limit`, `_backfill_pending`, and `embedding_provider`; v0.110.0–v0.113.0) and from v0.178.0 `fusion` with `fusion_effective`, the fusion recall resolves it to (`weighted`, `rrf` or the deployment's `keyword_floor`). `contentChunksEnabled` (v0.110.0+; on, memory content — not only summaries — goes to the embedding and rerank providers) turns content chunks on or off; it needs the context owner or a workspace owner/admin, and where the deployment gates it by plan, the plan's feature and a free slot (`KaguraFeatureNotAvailableError` / `KaguraQuotaError`). The recall LLM selector switch is gone (SDK 0.24.0): `llm_selector_enabled` is never sent, and an option of that name is ignored. memory-cloud v0.115.0 to v0.190.x still act on the stored flag (v0.191.0 keeps it with no effect, v0.192.0 refuses the MCP argument with `invalid_argument`); switch it there in the web UI or over REST. A reply from such a server still carries the `llm_selector_*` keys, which are no longer `SearchConfig` fields. Write back the stored `*_enabled` flag and `fusion`, never `*_effective` / `fusion_effective`. `userFactsLane` (v0.184.0+, sent only when set; `false` turns it off) switches the context's user facts lane, which adds `user_facts` to its recall replies (see [Recall result shape](#recall-result-shape)); `config.user_facts_lane` echoes it, and a server from v0.82.0 that predates it refuses the argument with `invalid_argument`. It takes the role of the other search settings, except while the deployment marks memories about the user (v0.189.0+): then only the context owner or a workspace owner/admin may change it (`KaguraPermissionError`, `requiredRole` `"owner"`), and sending the stored value is a no-op. `config.user_fact_mark_state` (v0.190.0+, computed by the server, never sent) says whether the deployment runs that mark for the context's workspace: `off` (it does not), `on` (memories of the context are judged while the lane is on) `plan` (the mark is a plan feature the workspace's plan lacks: the lane returns `fact` memories only) or, from v0.193.0, `context_off` (the mark is available and this context has it off); it is left out when the server could not determine it. `userFactMark` (v0.193.0+, `"auto"` or `"off"`, sent only when set; a server before v0.193.0 refuses the argument with `invalid_argument`) keeps the context's memories away from the judge model of that mark (`"off"`: the lane returns `fact` memories only, stored marks are kept and not read) without turning the lane off; `config.user_fact_mark` echoes it. It needs the context owner or a workspace owner/admin in every deployment (`KaguraPermissionError`, `requiredRole` `"owner"`), sending the stored value is a no-op, it is accepted while the lane is off, and one call with `userFactsLane: true, userFactMark: "off"` turns the lane on with the mark off. The lane's row and character caps and the experimental Sleep job switches (v0.212.0+ / v0.213.0+) have no option here, since the MCP tool takes none: they are set in the web UI or over REST, and `config` does not echo them. |
 | `setupResource` | Context + resource entity + ingestion token in one transaction. The returned token is plaintext and shown once. The context is named `name`, or `resourceId` when that is omitted. `summary` is deprecated and no longer sent, since the server ignores it: set it afterwards with `updateContext`. Plan-gated: throws `KaguraFeatureNotAvailableError` on a plan without resources. |
 
@@ -2396,7 +2403,7 @@ v0.140.0 `rollbackSleepRun` refuses a Memory Analysis report (`source:
 |--------|--------------|
 | `getServerInfo` | Version, deployment feature flags, and (v0.69.0+) the reranker defaults new contexts start with, under `search_defaults` (from v0.112.0 also `content_chunks_enabled`, a new context's chunk setting). `content_chunks_require_plan` (v0.113.0+) and `llm_selector_require_plan` (v0.115.0+) say the deployment gates those features by plan; `llm_selector_require_plan` is deprecated: always `false` in v0.191.0, and v0.192.0 no longer sends it. `user_fact_mark_require_plan` (v0.190.0+) says the user-fact mark is a plan feature: only workspaces whose plan has it are judged, and nothing is refused. `user_fact_mark`, `store_turns` and `content_chunks` (v0.200.0+) say the user-fact mark runs here, the deployment can store conversation turns at all, and the vector store keeps content chunk vectors. `sleep_experimental_jobs` (v0.212.0+) says the deployment runs the experimental Sleep jobs. |
 | `checkServerVersion` | Compare against `MIN_SERVER_VERSION` (0.75.0). Advisory: logs, and never throws on an old version; a body that is not a `ServerInfo` throws `KaguraResponseError`, as in `getServerInfo`. Reads the version as the Python SDK does: `v0.75.0`, `0.75.0+build` and `0.75.0.post1` meet it, a pre-release of it (`0.75.0-rc1`, `0.75.0rc1`, `0.75.0.dev1`) does not, and a version it cannot read (`0.75`, `main-abc123`) is not compared. |
-| `getUsage` | Workspace quota and usage: `used` / `limit` for memories, contexts, members and today's MCP calls. `capacity_lock` is `null` unless the workspace is over its Free capacity (memory-cloud v0.99.0+; absent before): then the same figures `KaguraCapacityLockedError` carries, with `cleanup_url` and `help`. A `capacity_lock` the Python SDK's `CapacityLock` model refuses throws `KaguraResponseError`. `turn_memories` (`{used, limit, percentage}`, memory-cloud v0.193.0+) is the workspace's pool of stored conversation turns, present when the deployment stores turns for the workspace's plan (from v0.200.0: the switch, the retention job and the user-fact mark on and, where the mark is plan-gated, a plan with it) or the workspace holds some; stored turns never count in `memories`. |
+| `getUsage` | Workspace quota and usage: `used` / `limit` for memories, contexts, members and today's MCP calls. `capacity_lock` is `null` unless the workspace is over its Free capacity (memory-cloud v0.99.0+; absent before): then the same figures `KaguraCapacityLockedError` carries, with `help` and, before v0.221.0, `cleanup_url`. A `capacity_lock` the Python SDK's `CapacityLock` model refuses throws `KaguraResponseError`. `turn_memories` (`{used, limit, percentage}`, memory-cloud v0.193.0+) is the workspace's pool of stored conversation turns, present when the deployment stores turns for the workspace's plan (from v0.200.0: the switch, the retention job and the user-fact mark on and, where the mark is plan-gated, a plan with it) or the workspace holds some; stored turns never count in `memories`. |
 | `getMemoryStats` | Per-memory usage stats, sortable and paged. |
 | `getEmbeddingStatus` / `listEmbeddingModels` | Embedding backend state and the models available for `createContext`. A failed row's `embedding_attempted_at` (v0.95.0+) is when its embedding last failed. |
 | `getToolDefinitions` | Raw MCP `tools/list` output, including tools this SDK does not wrap yet: the view `mcpUrl`'s query selects, not every tool. A bare URL lists the `core` profile on memory-cloud 0.93.0+ (21 tools on 0.141.0, 22 from 0.208.0), `?profile=full` all of them (74 on 0.210.0, 75 from 0.213.0, 77 from 0.225.0), `?add_tools=a,b` (v0.129.0+) adds names to the profile, `?tools=a,b` is an allowlist, and `?profile=google` / `?profile=microsoft` (v0.158.0+) list `core` without `describe_tools` and `guide`. `tools/call` does not read the view, so every method of this client works on any URL — except on a `google` / `microsoft` URL without `?tools=`, where `describeTools()` and `guide()` throw `KaguraError` `unknown_tool`; only `recall`'s `explore_hints` need `explore` listed. The result is read as the Python SDK's `ToolListResponse`: each definition passes through unread, a result without `tools` lists none, and one that is not an object or whose `tools` is not a list of objects throws `KaguraResponseError` (`operation` `KaguraClient.get_tool_definitions`) rather than reading as an empty list. |
@@ -2795,6 +2802,11 @@ omitted, it is `"exact"` with a `unit` and `"all"` without. The cursor is
 opaque and belongs to one context, one of the two lists and one set of
 filters: repeat the filters with it, or the server refuses it
 (`validation_error`). `limit` (1-100, default 50) may change between pages.
+`start` (inclusive) and `end` (exclusive) are ISO 8601 or a `Date`, never a
+Unix time or `"7d"`. Both methods call the MCP tools, as `recordMeasurement`
+and `recallSeries` do; the REST twins
+(`GET /api/v1/contexts/{context_id}/measurements/metrics` and
+`…/measurements`) answer the same rows and are not wrapped.
 
 ### Numbers stored with a memory
 
@@ -2821,9 +2833,11 @@ const run = await client.remember({
 The same key with the same request returns the first call's ids with
 `replayed: true` and writes nothing, for as long as the memory exists; with
 another request it throws `KaguraError` with `code`
-`"idempotency_key_reused"`. Each observation is checked as
-`recordMeasurement` checks its own (`observations[1]: metric must be …`); one
-without `measuredAt` takes the memory's creation time.
+`"idempotency_key_reused"` and writes nothing. The key (1-128 characters of
+`A-Z a-z 0-9 . _ : -`) is yours in one context. Each observation is checked
+as `recordMeasurement` checks its own (`observations[1]: metric must be …`).
+Those without `measuredAt` take the memory's creation time, one microsecond
+apart, so several values of one metric keep the order given.
 
 An observation stored this way carries the memory's `memory_id` in
 `listMeasurements` and is read, `recallSeries` included, only while the
@@ -2831,7 +2845,9 @@ memory is readable: `forget` hides it, `restoreMemory` brings it back. `tags`
 (with `tagsMatch` `"any"` or `"all"`) and `sourceRef` on the two lists filter
 by that memory, by its current tags; an observation from `recordMeasurement`
 belongs to no memory and never matches them. `rememberBatch` takes neither
-option. On the command line: `remember --observations '[…]' --idempotency-key
+option: an item with `observations` or `idempotency_key` fails with
+`invalid_argument`. `mergeContexts` copies the observations with their
+memory, not the key. On the command line: `remember --observations '[…]' --idempotency-key
 KEY`, `measure metrics` and `measure list`.
 
 ## Upload and ingest progress
@@ -3075,7 +3091,7 @@ CLI as `kagura-memory`: 23 of the 24 top-level commands of the Python CLI
 differ.
 
 The parity target is the Python SDK and CLI **0.44.0**, checked against
-memory-cloud up to **v0.214.0**.
+memory-cloud up to **v0.225.0**.
 
 **SDK ↔ memory-cloud compatibility.**
 [`docs/compatibility.md`](docs/compatibility.md) records, for each release

@@ -7,8 +7,7 @@
  *   lists and `memory_id` on an observation row (memory-cloud#3345).
  * - `source_ref` on memory reads and as a filter (memory-cloud#3346).
  *
- * Written while the server work was in progress: the replies below follow
- * its tool definitions where they existed and its design elsewhere.
+ * Every reply below is shaped as the server at tag `v0.225.0` sends it.
  */
 
 import { describe, expect, it } from "vitest";
@@ -62,6 +61,14 @@ async function failure(promise: Promise<unknown>): Promise<unknown> {
   }
   throw new Error("expected a rejection");
 }
+
+/** `IdempotencyKeyReusedError` on MCP: its reason as the code, no other field. */
+const REUSED = {
+  status: "error",
+  error: "idempotency_key_reused",
+  message:
+    "idempotency_key was already used with a different request. Nothing was written; send a new key for a new memory.",
+};
 
 const toolCalls = (server: FakeServer) => server.requests.filter((r) => r.body?.method === "tools/call");
 const refusal = (error: string, message: string) => ({ status: "error", error, message });
@@ -331,13 +338,48 @@ describe("remember with observations (memory-cloud#3345)", () => {
     expect(toolCalls(server)).toHaveLength(0);
   });
 
-  it("throws KaguraError with the code of a key used for another request", async () => {
-    const { client } = wired("remember", refusal("idempotency_key_reused", "idempotency_key was already used"));
+  it("keeps the order of several observations of one metric, none given a time", async () => {
+    const { server, client } = wired("remember", STORED);
+    const observations = [3, 1, 2].map((value) => ({ metric: "reps", value }));
+    await client.remember({ ...BASE, observations, idempotencyKey: "k" });
+    expect(server.toolCallArgs().observations).toEqual(observations);
+  });
+
+  it("throws a plain KaguraError with the code of a key used for another request, and sends it once", async () => {
+    const { server, client } = wired("remember", REUSED);
     const err = await failure(
       client.remember({ ...BASE, observations: [{ metric: "m", value: 1 }], idempotencyKey: "k" }),
     );
-    expect(err).toBeInstanceOf(KaguraError);
-    expect((err as KaguraError).code).toBe("idempotency_key_reused");
+    expect((err as KaguraError).constructor).toBe(KaguraError);
+    expect(err).toMatchObject({ code: "idempotency_key_reused", details: {}, outcome: null });
+    expect((err as Error).message).toContain("Nothing was written; send a new key for a new memory.");
+    expect(toolCalls(server)).toHaveLength(1);
+  });
+
+  it("rememberBatch returns the row of an item that carries either field", async () => {
+    const row = { index: 0, status: "error", error: "invalid_argument", message: "item does not accept 'observations' (single remember only)." };
+    const reply = { status: "success", results: [row], count: 1, succeeded: 0, candidates: 0, failed: 1 };
+    const { server, client } = wired("remember_batch", reply);
+    const item = { summary: "Morning run", content: "Easy pace.", type: "note", observations: [{ metric: "m", value: 1 }] };
+    const batch = await client.rememberBatch({ contextId: CTX, items: [item] });
+    expect(batch.results[0]).toMatchObject({ error: "invalid_argument" });
+    expect((server.toolCallArgs().items as unknown[])[0]).toEqual(item);
+  });
+});
+
+describe("mergeContexts (memory-cloud#3345)", () => {
+  it("returns merged_observations as sent", async () => {
+    const reply = {
+      status: "success",
+      message: "Merged 3 memories from source to target.",
+      merged: 3,
+      merged_observations: 7,
+      source_id: CTX,
+      target_id: MEM,
+      delete_source: false,
+    };
+    const { client } = wired("merge_contexts", reply);
+    expect(await client.mergeContexts({ sourceId: CTX, targetId: MEM })).toEqual(reply);
   });
 });
 
@@ -360,6 +402,23 @@ describe("source_ref (memory-cloud#3346)", () => {
     const item: string | undefined = rest.memories![0]!.source_ref;
     expect(item).toBe(ref);
     expect(new URL(server.requests.at(-1)!.url).searchParams.get("source_ref")).toBe(ref);
+  });
+
+  it.each([
+    ["recall", "source_ref is a filter of list; recall does not filter by source"],
+    ["list", "source_ref must be the source_ref of a memory, or 'unknown'"],
+  ])("%s keeps the server's refusal of the filter", async (tool, message) => {
+    const { server, client } = wired(tool, refusal("validation_error", message));
+    const filters = { source_ref: tool === "recall" ? SOURCE : [SOURCE] };
+    const call =
+      tool === "recall"
+        ? client.recall({ contextId: CTX, query: "run", filters })
+        : client.listMatching({ contextId: CTX, filters });
+    const err = await failure(call);
+    expect(err).toBeInstanceOf(KaguraError);
+    expect((err as KaguraError).code).toBe("validation_error");
+    expect((err as Error).message).toContain(message);
+    expect(server.toolCallArgs().filters).toEqual(filters); // sent, not dropped
   });
 
   it("is not a listMemories parameter unless set", async () => {
@@ -413,6 +472,10 @@ describe("the command line", () => {
     [["measure", "list", CTX, "--unit-mode", "none"], "'none' is not one of 'all', 'unitless', 'exact'."],
     [["measure", "metrics", CTX, "--tags-match", "some"], "'some' is not one of 'any', 'all'."],
     [["measure", "metrics", CTX, "--limit", "101"], "101 is not in the range 1<=x<=100."],
+    [
+      ["list", "--source-ref", SOURCE, "--filters", '{"source_ref": "unknown"}'],
+      "--source-ref and source_ref in --filters are the same filter; give one of them.",
+    ],
     [["remember", "-s", "s", "--content", "c", "--observations", "{}"], "--observations must be a JSON array, got dict."],
     [["remember", "-s", "s", "--content", "c", "--observations", "[1"], "Invalid JSON for --observations: "],
   ])("%j is a usage error", async (argv, message) => {
@@ -421,6 +484,28 @@ describe("the command line", () => {
     expect(code).toBe(2);
     expect(err).toContain(message);
     expect(server.requests).toHaveLength(0);
+  });
+
+  it.each([
+    [["--source-ref", SOURCE], { source_ref: SOURCE }],
+    [["--source-ref", "unknown", "--filters", '{"type": "note"}'], { type: "note", source_ref: "unknown" }],
+    // An unset shell variable must not list everything: the server refuses "".
+    [["--source-ref", ""], { source_ref: "" }],
+  ])("list %j is the source_ref filter", async (options, filters) => {
+    const memory = { memory_id: MEM, summary: "Run", source_ref: SOURCE };
+    const { server } = wired("list", { status: "success", memories: [memory], count: 1, total: 1, has_more: false });
+    const { code, out } = await cli(server, ["list", "-c", CTX, ...options]);
+    expect(code).toBe(0);
+    expect(server.toolCallArgs()).toEqual({ context_id: CTX, filters });
+    expect(JSON.parse(out).memories).toEqual([memory]);
+  });
+
+  it("remember exits 1 with the server's message when the key stored another request", async () => {
+    const { server } = wired("remember", REUSED);
+    const argv = ["remember", "-s", "Run", "--content", "c", "--observations", '[{"metric": "m", "value": 1}]'];
+    const { code, err } = await cli(server, [...argv, "--idempotency-key", "k"]);
+    expect(code).toBe(1);
+    expect(err).toContain("idempotency_key was already used with a different request.");
   });
 
   it("remember stores observations and prints the ids", async () => {
