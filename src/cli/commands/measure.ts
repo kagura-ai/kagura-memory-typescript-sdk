@@ -11,10 +11,12 @@
 import { examples, requireArg, rejectExtraArgs, type Command, type CommandGroup } from "../command.js";
 import {
   CliUsageError,
+  blankToUndefined,
   optionalChoice,
   optionalRanged,
   parseChoice,
   parseFloatOption,
+  parseSourceRef,
   parseTags,
 } from "../parse.js";
 import type { FlagSpec, ParsedArgs } from "../parseArgs.js";
@@ -195,8 +197,9 @@ function listOptions(args: ParsedArgs) {
   const tagsMatch = optionalChoice(args, TAGS_MATCH, TAGS_MATCHES);
   const limit = optionalRanged(args, LIMIT);
   const tags = parseTags(args.values.tags);
-  const { cursor } = args.values;
-  const sourceRef = args.values["source-ref"];
+  // A blank cursor is the first page, as in the Python CLI.
+  const cursor = blankToUndefined(args.values.cursor);
+  const sourceRef = parseSourceRef(args);
   return {
     ...(tags !== undefined ? { tags } : {}),
     ...(tagsMatch !== undefined ? { tagsMatch } : {}),

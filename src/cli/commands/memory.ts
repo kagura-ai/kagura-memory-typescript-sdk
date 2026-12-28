@@ -42,13 +42,14 @@ import { RESTORE_MEMORY_RESULT } from "../../pyModels.js";
 import {
   CliError,
   CliUsageError,
+  blankToUndefined,
   buildDetails,
   pairedFlag,
   parseChoice,
   parseFloatOption,
   optionalRanged,
   parseIntOption,
-  parseJsonArray,
+  parseJsonObjectArray,
   parseJsonObject,
   parseRanged,
   parseTags,
@@ -127,11 +128,6 @@ function optionalFloat(args: ParsedArgs, flag: FlagSpec): number | undefined {
 function intOr(args: ParsedArgs, flag: FlagSpec, fallback: number): number {
   const raw = args.values[flag.name];
   return raw === undefined ? fallback : parseIntOption(flag, raw);
-}
-
-/** `undefined` for an unset or blank value — Python's `_blank_to_none`. */
-function blankToUndefined(value: string | undefined): string | undefined {
-  return value !== undefined && pyStrip(value) ? value : undefined;
 }
 
 const OBSERVED_AT: FlagSpec = {
@@ -257,7 +253,7 @@ const remember: Command = {
     const observedAt = blankToUndefined(args.values["observed-at"]);
     const tagsNormalize = args.flags.has("tags-normalize");
     // By their wire names (`measured_at`), which the client sends as given.
-    const observations = parseJsonArray(args.values.observations, "--observations", OBSERVATIONS_EXAMPLE) as
+    const observations = parseJsonObjectArray(args.values.observations, "--observations", OBSERVATIONS_EXAMPLE) as
       | RememberOptions["observations"]
       | undefined;
     const idempotencyKey = blankToUndefined(args.values["idempotency-key"]);

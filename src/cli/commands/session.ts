@@ -37,6 +37,7 @@ import {
   optionalChoice,
   optionalRanged,
   parseJsonObject,
+  parseSourceRef,
   parseTags,
   refuseNonFinite,
 } from "../parse.js";
@@ -301,7 +302,7 @@ const list: Command = {
     const maxChars = optionalRanged(args, MAX_CHARS);
     rejectExtraArgs(args);
     const parsed = parseJsonObject(args.values.filters, "--filters", "'{\"type\": \"task\"}'");
-    const sourceRef = args.values["source-ref"];
+    const sourceRef = parseSourceRef(args);
     if (sourceRef !== undefined && parsed !== undefined && Object.hasOwn(parsed, "source_ref")) {
       throw new CliUsageError("--source-ref and source_ref in --filters are the same filter; give one of them.");
     }

@@ -74,6 +74,27 @@ export function paramLabel(param: Param): string {
   return typeof param === "string" ? `'${param}'` : flagLabel(param);
 }
 
+/** `undefined` for an unset or blank value — Python's `_blank_to_none`. */
+export function blankToUndefined(value: string | undefined): string | undefined {
+  return value !== undefined && pyStrip(value) ? value : undefined;
+}
+
+/**
+ * Read `--source-ref`, or undefined when it was not passed.
+ *
+ * @throws CliUsageError (exit 2) if it is blank: an unset shell variable
+ *   must not drop the filter and list every source.
+ */
+export function parseSourceRef(args: ParsedArgs): string | undefined {
+  const raw = args.values["source-ref"];
+  if (raw !== undefined && blankToUndefined(raw) === undefined) {
+    throw new CliUsageError(
+      "Invalid value for '--source-ref': must not be blank; give a memory's source_ref, or 'unknown'.",
+    );
+  }
+  return raw;
+}
+
 /**
  * Split a comma-separated option into a list.
  *
@@ -369,14 +390,26 @@ export function parseJsonObject(
 
 /**
  * {@link parseJsonObject} for an option that takes a JSON *array*
- * (`remember --observations`); its items are the client's to check.
+ * of objects (`remember --observations`); their keys are the client's to
+ * check.
  *
- * @throws CliUsageError (exit 2) if the text is not JSON, or no array.
+ * @throws CliUsageError (exit 2) if the text is not JSON, no array, or an
+ *   array with an entry that is not an object.
  */
-export function parseJsonArray(raw: string | undefined, flag: string, example: string): unknown[] | undefined {
+export function parseJsonObjectArray(
+  raw: string | undefined,
+  flag: string,
+  example: string,
+): Record<string, unknown>[] | undefined {
   const parsed = parseJsonFlag(raw, flag);
-  if (parsed === undefined || Array.isArray(parsed)) return parsed;
-  throw new CliUsageError(`${flag} must be a JSON array, got ${pyTypeName(parsed)}. Example: ${flag} ${example}`);
+  if (parsed === undefined) return undefined;
+  const refuse = (got: string) =>
+    new CliUsageError(`${flag} must be a JSON array of objects, got ${got}. Example: ${flag} ${example}`);
+  if (!Array.isArray(parsed)) throw refuse(pyTypeName(parsed));
+  // By its Python type: a parsed number can be a JsonNumber object.
+  const bad = parsed.findIndex((entry) => pyTypeName(entry) !== "dict");
+  if (bad !== -1) throw refuse(`${pyTypeName(parsed[bad])} at index ${bad}`);
+  return parsed as Record<string, unknown>[];
 }
 
 /** A JSON option's value as `json.loads` reads it, or `undefined` when it is blank. */

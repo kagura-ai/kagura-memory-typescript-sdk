@@ -34,7 +34,7 @@ Additive: nothing is removed or changes type.
   registration that created the memory, or `"unknown"`. `sourceRef` filters
   `listMemories` and the two measurement lists, `filters.source_ref` filters
   `listMatching`; `--source-ref` on `list`, `measure metrics` and `measure
-  list`. `recall` refuses the filter.
+  list`, where a blank value is a usage error (exit 2). `recall` refuses the filter.
 
 ### Changed
 
@@ -44,7 +44,8 @@ Additive: nothing is removed or changes type.
   `cleanup_url` is sent on REST only, so `cleanupUrl` is `null` on MCP: use
   `help`; the lint code `content_long` (v0.218.0+).
 - `setup --help`: `--tool-profile` gives the tool counts of v0.225.0 (22 in
-  `core`, 77 in all) and no longer says the server knows only four names.
+  `core`, 77 in all) and no longer says the server knows only four names; it
+  names the `write` profile (v0.195.0+).
 
 ## [0.30.0] - 2026-12-22
 

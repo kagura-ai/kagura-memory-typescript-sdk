@@ -682,7 +682,8 @@ profile) `describe_tools` and `guide` are refused at `tools/call` too, so
 sentences of its own `help`, `hint` and `message` text that point at another
 tool, and `recall` makes no learning writes. `--tool-profile NAME` (every harness; memory-cloud
 v0.73.0+) sets `profile`, for example `core`, `full`, `google` or
-`microsoft` (case-sensitive; the last two need v0.158.0+). The server fails
+`microsoft` (v0.158.0+), or `write` (v0.195.0+: only `remember`,
+`remember_batch`, `update_memory` and `forget`); names are case-sensitive. The server fails
 `tools/list` for a name it does not know, which leaves the harness with no
 Kagura tools. Setup leaves that check to the server and refuses only a blank name
 or one starting with `-` (exit 2), as Python does.

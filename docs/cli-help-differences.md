@@ -167,7 +167,14 @@ included, are fixed in the exception fixture.
 
 The `--tool-profile` help of the four `setup` pages gives the tool counts of
 memory-cloud v0.225.0 (22 in `core`, 77 in all) and no longer says that the
-server knows only four names.
+server knows only four names. It also names the `write` profile
+(memory-cloud v0.195.0+).
+
+Input of the v0.225.0 options, not help, the same in both CLIs: a blank
+`--cursor` of `measure metrics` and `measure list` is the first page; a blank
+`--source-ref` of `list`, `measure metrics` and `measure list` is a usage
+error (exit 2); and so is an entry of `remember --observations` that is not a
+JSON object. Only the wording of the two errors differs.
 
 In particular, setup describes the Node integration actually installed:
 Python's hooks, slash commands and Python-process entry forms are not promised.

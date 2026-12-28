@@ -466,6 +466,18 @@ describe("the command line", () => {
   });
 
   it.each([
+    ["metrics", "list_measurement_metrics", METRICS],
+    ["list", "list_measurements", MEASUREMENTS],
+  ])("measure %s takes a blank --cursor as the first page", async (command, tool, reply) => {
+    for (const blank of ["", " "]) {
+      const { server } = wired(tool, reply);
+      const { code } = await cli(server, ["measure", command, CTX, "--cursor", blank]);
+      expect(code).toBe(0);
+      expect(server.toolCallArgs()).toEqual({ context_id: CTX });
+    }
+  });
+
+  it.each([
     [["measure", "list"], "Missing argument 'CONTEXT_ID'."],
     [["measure", "metrics"], "Missing argument 'CONTEXT_ID'."],
     [["measure", "list", CTX, "extra"], "Got unexpected extra argument (extra)"],
@@ -476,7 +488,20 @@ describe("the command line", () => {
       ["list", "--source-ref", SOURCE, "--filters", '{"source_ref": "unknown"}'],
       "--source-ref and source_ref in --filters are the same filter; give one of them.",
     ],
-    [["remember", "-s", "s", "--content", "c", "--observations", "{}"], "--observations must be a JSON array, got dict."],
+    [["remember", "-s", "s", "--content", "c", "--observations", "{}"], "--observations must be a JSON array of objects, got dict."],
+    ...[["[1]", "int at index 0"], ['[{"metric": "m", "value": 1}, null]', "NoneType at index 1"], ["[[]]", "list at index 0"]].map(
+      ([json, got]): [string[], string] => [
+        ["remember", "-s", "s", "--content", "c", "--observations", json!, "--idempotency-key", "k"],
+        `--observations must be a JSON array of objects, got ${got}. Example: --observations `,
+      ],
+    ),
+    // An unset shell variable must not list every source.
+    ...[["list", "-c", CTX], ["measure", "metrics", CTX], ["measure", "list", CTX]].flatMap((command) =>
+      ["", " "].map((blank): [string[], string] => [
+        [...command, "--source-ref", blank],
+        "Invalid value for '--source-ref': must not be blank; give a memory's source_ref, or 'unknown'.",
+      ]),
+    ),
     [["remember", "-s", "s", "--content", "c", "--observations", "[1"], "Invalid JSON for --observations: "],
   ])("%j is a usage error", async (argv, message) => {
     const server = new FakeServer();
@@ -489,8 +514,6 @@ describe("the command line", () => {
   it.each([
     [["--source-ref", SOURCE], { source_ref: SOURCE }],
     [["--source-ref", "unknown", "--filters", '{"type": "note"}'], { type: "note", source_ref: "unknown" }],
-    // An unset shell variable must not list everything: the server refuses "".
-    [["--source-ref", ""], { source_ref: "" }],
   ])("list %j is the source_ref filter", async (options, filters) => {
     const memory = { memory_id: MEM, summary: "Run", source_ref: SOURCE };
     const { server } = wired("list", { status: "success", memories: [memory], count: 1, total: 1, has_more: false });
