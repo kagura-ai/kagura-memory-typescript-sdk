@@ -67,9 +67,10 @@ Proxy options are explicit: API-key environment variables and project-local
 earlier value, as the Python CLI's `kagura-mcp` does; the profile's stored URL
 is not changed. Since memory-cloud 0.93.0 a bare endpoint lists the `core` tool
 profile (21 tools on 0.141.0, 22 from 0.208.0) and `--tool-profile full` every tool; `recall`'s
-`explore_hints` need `--add-tools explore` (or `full`). The server knows `core`,
-`full`, `google` and `microsoft` (case-sensitive; the last two need
-memory-cloud v0.158.0+) and fails `tools/list` for any other name. A profile is
+`explore_hints` need `--add-tools explore` (or `full`). Names such as `core`,
+`full`, `google` and `microsoft` are case-sensitive (the last two need
+memory-cloud v0.158.0+), and the server fails `tools/list` for one it does not
+know. A profile is
 a view, not an authorization boundary: `tools/call` reaches unlisted tools too,
 except that under `google` / `microsoft` (`core` without `describe_tools` and
 `guide`) those two are refused at `tools/call` (`unknown_tool`), and

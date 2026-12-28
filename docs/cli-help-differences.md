@@ -39,9 +39,12 @@ The audit test also checks that no registered command escapes this comparison.
 | `forget` | Usage/description wording: the first paragraph names `kagura-memory restore MEMORY_ID` (memory-cloud#3216, #181). |
 | `guardrails digest` | option text, metavar, default wording, or switch grouping: `--profile TEXT`. |
 | `ingest` | Python's optional URL/local-file ingest command is not implemented in this SDK; it is absent from the root list. |
-| `list` | option text, metavar, default wording, or switch grouping: `--order-by [updated_at\|created_at\|importance\|observed_at\|event_start]`, `--order-by [updated_at\|created_at\|importance\|observed_at]`. |
+| `list` | option text, metavar, default wording, or switch grouping: `--order-by [updated_at\|created_at\|importance\|observed_at\|event_start]`, `--order-by [updated_at\|created_at\|importance\|observed_at]`; `--source-ref TEXT` added, with an example (memory-cloud#3346). |
+| `measure` | subcommand list (`list` and `metrics`, memory-cloud#3344). |
+| `measure list` | Not in Python 0.44.0 (memory-cloud v0.225.0, memory-cloud#3344); its complete output is fixed in the exception fixture. |
+| `measure metrics` | Not in Python 0.44.0 (memory-cloud v0.225.0, memory-cloud#3344); its complete output is fixed in the exception fixture. |
 | `recall` | Usage/description wording; option text, metavar, default wording, or switch grouping: `--order [relevance\|date]` (memory-cloud#3004), `--semantic-weight FLOAT RANGE` / `--bm25-weight FLOAT RANGE` (memory-cloud#3149), `--verbosity [compact\|minimal\|full]` and `--max-chars INTEGER RANGE` `[2000<=x<=100000]` (memory-cloud#3155), `-k INTEGER`, `--rerank`, `--no-rerank`, `--rerank / --no-rerank`. |
-| `remember` | option text, metavar, default wording, or switch grouping: `-t, --type TEXT`, `-i, --importance FLOAT`. |
+| `remember` | option text, metavar, default wording, or switch grouping: `-t, --type TEXT`, `-i, --importance FLOAT`; `--observations TEXT` and `--idempotency-key TEXT` added, with an example (memory-cloud#3345). |
 | `resource events` | Usage/description wording; option text, metavar, default wording, or switch grouping: `-l, --limit INTEGER RANGE`, `--op [upsert\|delete]`, `-V, --version INTEGER`, `--since TEXT`. |
 | `resource import` | option text: `--mcp-url URL` added (where the typed `-k` key is sent). |
 | `resource indexer-status` | Usage/description wording. |
@@ -155,6 +158,26 @@ choices and help, the `--max-chars` range and help, the description
 paragraph about them and the `--verbosity minimal --max-chars 2000` example
 are fixed in the exception fixture, and the audit test reads recall's
 `--max-chars` range from its list of ranges newer than the oracle.
+
+`measure metrics`, `measure list`, `remember`'s `--observations` /
+`--idempotency-key` and `list`'s `--source-ref` (memory-cloud v0.225.0,
+memory-cloud#3344 – #3346) are newer than the oracle: the audit test lists
+the two commands as newer, and all five pages, the `measure` group's
+included, are fixed in the exception fixture.
+
+The `--tool-profile` help of the four `setup` pages gives the tool counts of
+memory-cloud v0.225.0 (22 in `core`, 77 in all) and no longer says that the
+server knows only four names. It also names the `write` profile
+(memory-cloud v0.195.0+).
+
+Input of the v0.225.0 options, not help, the same in both CLIs: a blank
+`--cursor` of `measure metrics` and `measure list` is the first page; a blank
+`--source-ref` of `list`, `measure metrics` and `measure list` is a usage
+error (exit 2), and so is a `--tags` of the two `measure` commands that names
+no tag (`""`, `" "`, `","`; on other commands it is still unset), a blank
+`remember --observations` or `--idempotency-key`, and an entry of
+`--observations` that is not a JSON object. Only the wording of the errors
+differs.
 
 In particular, setup describes the Node integration actually installed:
 Python's hooks, slash commands and Python-process entry forms are not promised.

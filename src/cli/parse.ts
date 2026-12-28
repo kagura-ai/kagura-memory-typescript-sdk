@@ -74,6 +74,31 @@ export function paramLabel(param: Param): string {
   return typeof param === "string" ? `'${param}'` : flagLabel(param);
 }
 
+/** `undefined` for an unset or blank value — Python's `_blank_to_none`. */
+export function blankToUndefined(value: string | undefined): string | undefined {
+  return value !== undefined && pyStrip(value) ? value : undefined;
+}
+
+/**
+ * Read an option as given, or undefined when it was not passed.
+ *
+ * @param hint What to give instead, for the error.
+ * @throws CliUsageError (exit 2) if it is blank: an unset shell variable
+ *   must not silently drop the option.
+ */
+export function parseNonBlank(args: ParsedArgs, name: string, hint: string): string | undefined {
+  const raw = args.values[name];
+  if (raw !== undefined && blankToUndefined(raw) === undefined) {
+    throw new CliUsageError(`Invalid value for '--${name}': must not be blank; ${hint}.`);
+  }
+  return raw;
+}
+
+/** Read `--source-ref`; a blank one must not list every source. */
+export function parseSourceRef(args: ParsedArgs): string | undefined {
+  return parseNonBlank(args, "source-ref", "give a memory's source_ref, or 'unknown'");
+}
+
 /**
  * Split a comma-separated option into a list.
  *
@@ -89,6 +114,20 @@ export function parseTags(raw: string | undefined): string[] | undefined {
     .map((t) => t.trim())
     .filter((t) => t.length > 0);
   return parsed.length > 0 ? parsed : undefined;
+}
+
+/**
+ * {@link parseTags} for a `--tags` that filters.
+ *
+ * @throws CliUsageError (exit 2) if it was passed and names no tag (`""`,
+ *   `" "`, `","`): that must not drop the filter and list everything.
+ */
+export function parseTagsFilter(args: ParsedArgs): string[] | undefined {
+  const tags = parseTags(args.values.tags);
+  if (args.values.tags !== undefined && tags === undefined) {
+    throw new CliUsageError("Invalid value for '--tags': must not be blank; give at least one tag.");
+  }
+  return tags;
 }
 
 /**
@@ -359,18 +398,50 @@ export function parseJsonObject(
   flag = "--details",
   example = DETAILS_EXAMPLE,
 ): Record<string, unknown> | undefined {
-  if (raw === undefined || !raw.trim()) return undefined;
-  let parsed: unknown;
-  try {
-    parsed = parseJsonLossless(raw);
-  } catch (e) {
-    if (!(e instanceof JsonDecodeError)) throw e;
-    throw new CliUsageError(`Invalid JSON for ${flag}: ${e.message}`);
-  }
+  const parsed = parseJsonFlag(raw, flag);
+  if (parsed === undefined) return undefined;
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
     throw new CliUsageError(`${flag} must be a JSON object, got ${pyTypeName(parsed)}. Example: ${flag} ${example}`);
   }
   return parsed as Record<string, unknown>;
+}
+
+/**
+ * {@link parseJsonObject} for an option that takes a JSON *array*
+ * of objects (`remember --observations`); their keys are the client's to
+ * check.
+ *
+ * @throws CliUsageError (exit 2) if the text is blank, not JSON, no array, or an
+ *   array with an entry that is not an object.
+ */
+export function parseJsonObjectArray(
+  raw: string | undefined,
+  flag: string,
+  example: string,
+): Record<string, unknown>[] | undefined {
+  if (raw === undefined) return undefined;
+  const parsed = parseJsonFlag(raw, flag);
+  if (parsed === undefined) {
+    throw new CliUsageError(`Invalid value for '${flag}': must not be blank; give a JSON array of objects.`);
+  }
+  const refuse = (got: string) =>
+    new CliUsageError(`${flag} must be a JSON array of objects, got ${got}. Example: ${flag} ${example}`);
+  if (!Array.isArray(parsed)) throw refuse(pyTypeName(parsed));
+  // By its Python type: a parsed number can be a JsonNumber object.
+  const bad = parsed.findIndex((entry) => pyTypeName(entry) !== "dict");
+  if (bad !== -1) throw refuse(`${pyTypeName(parsed[bad])} at index ${bad}`);
+  return parsed as Record<string, unknown>[];
+}
+
+/** A JSON option's value as `json.loads` reads it, or `undefined` when it is blank. */
+function parseJsonFlag(raw: string | undefined, flag: string): unknown {
+  if (raw === undefined || !raw.trim()) return undefined;
+  try {
+    return parseJsonLossless(raw);
+  } catch (e) {
+    if (!(e instanceof JsonDecodeError)) throw e;
+    throw new CliUsageError(`Invalid JSON for ${flag}: ${e.message}`);
+  }
 }
 
 /** The first NaN or ±Infinity in `value`, in the order a request body lists it. */

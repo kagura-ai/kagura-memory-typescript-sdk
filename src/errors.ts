@@ -673,13 +673,14 @@ export interface KaguraCapacityLockedErrorOptions extends KaguraErrorOptions {
  * The figures are the server's, `null` when it did not send them or sent
  * something that is no whole number. A caller who is not a member of the
  * locked workspace (reading a public context) gets every figure and
- * `cleanupUrl` as `null`. `details` keeps every field the server sent (on
+ * `cleanupUrl` as `null`; from memory-cloud v0.221.0 (#3328) MCP sends no
+ * `cleanup_url` to anyone, only REST does. `details` keeps every field the server sent (on
  * MCP also `help`, which names how much to remove).
  */
 export class KaguraCapacityLockedError extends KaguraError {
   /** Always `"capacity"`. */
   readonly gate = "capacity" as const;
-  /** The web page where the owner cleans up or re-subscribes. */
+  /** The web page where the owner cleans up or re-subscribes; `null` on MCP from memory-cloud v0.221.0. */
   readonly cleanupUrl: string | null;
   /** Live memories in the workspace. */
   readonly memoryCount: number | null;

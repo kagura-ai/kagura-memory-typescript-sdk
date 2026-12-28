@@ -57,9 +57,14 @@ import type {
   ListTagsResponse,
   LoadGuardrailsResponse,
   MeasurementAggregate,
+  MeasurementList,
+  MeasurementMetric,
+  MeasurementMetricList,
+  MeasurementObservation,
   MeasurementPeriod,
   MeasurementResult,
   MeasurementSeries,
+  MeasurementUnitMode,
   MemoryListResponse,
   // Referenced only from JSDoc {@link} on the details/recallNearby options.
   MemoryLocation,
@@ -162,6 +167,7 @@ import { MAX_CHARS_MAX, MAX_CHARS_MIN } from "./responseBudget.js";
 import { isSet, pyFloatRepr, pyRepr, pyStr, pyTypeName } from "./python.js";
 import {
   ResponseReader,
+  laxBool,
   laxFloat,
   laxInt,
   laxStr,
@@ -345,6 +351,22 @@ export interface KaguraClientOptions {
   warn?: (message: string) => void;
 }
 
+/** One item of `remember`'s {@link RememberOptions.observations}. */
+export interface RememberObservation {
+  /** Series name (1-64 characters), as {@link RecordMeasurementOptions.metric}. */
+  metric: string;
+  /** The observed value: a finite number. */
+  value: number;
+  /** Display unit, e.g. `"kg"` (1-32 characters). */
+  unit?: string;
+  /**
+   * Observation time, as {@link RecordMeasurementOptions.measuredAt}. Omit
+   * for the memory's creation time: observations without one are dated one
+   * microsecond apart, so several values of one metric keep the order given.
+   */
+  measuredAt?: string | Date;
+}
+
 export interface RememberOptions {
   contextId: string;
   /** Memory summary (10-500 chars). */
@@ -448,6 +470,30 @@ export interface RememberOptions {
   dedupe?: DedupeMode;
   /** `true` keeps `persistence.detail`, the lifecycle prose (memory-cloud v0.93.0+, #1851). Only `true` is sent. */
   verbose?: boolean;
+  /**
+   * Numbers stored with the memory, 1-50 (memory-cloud v0.225.0+,
+   * memory-cloud#3345): all of it is written, or nothing. They join the
+   * measurement lane ({@link KaguraClient.listMeasurements},
+   * {@link KaguraClient.recallSeries}) and are readable only while the
+   * memory is: forgetting it hides them, restoring it brings them back.
+   * Needs {@link idempotencyKey}. Each metric, value and unit is checked
+   * before any request, as {@link KaguraClient.recordMeasurement} checks
+   * its own. Not for a memory of type `conversation` (the server refuses it). A
+   * server before v0.82.0 stores the memory **without** them.
+   */
+  observations?: readonly RememberObservation[];
+  /**
+   * Makes a retry of a write with {@link observations} safe (memory-cloud
+   * v0.225.0+, memory-cloud#3345): 1-128 characters of `A-Z a-z 0-9 . _ : -`,
+   * your own, one per write. The same key with the same request returns the
+   * first call's ids with `replayed: true` and writes nothing; with another
+   * request (another observation order included) it throws
+   * {@link KaguraError} with `code` `"idempotency_key_reused"` and writes
+   * nothing. The key is yours in this context and holds while the memory
+   * exists, in the trash included; a context merge does not copy it. The
+   * server refuses it without `observations`.
+   */
+  idempotencyKey?: string;
 }
 
 export interface RecallOptions {
@@ -486,6 +532,9 @@ export interface RecallOptions {
    * - `near: { lat, lon, radius_m? }` and `within: { polygon: [{ lat, lon },
    *   ...] }` (server v0.54.0+) keep memories whose `details.location`
    *   falls inside; memories with no location never match.
+   *
+   * `source_ref` (server v0.225.0+) filters lists only: `recall` refuses it
+   * with `validation_error`. Use {@link KaguraClient.listMatching}.
    *
    * When a tag filter matches nothing, the response can carry
    * `tag_suggestions` (server v0.65.0+): stored tags close to each
@@ -1064,6 +1113,14 @@ export interface ListMemoriesOptions {
    * only when set; an older server ignores it.
    */
   includeTurns?: boolean;
+  /**
+   * Only memories created by one client registration: a row's `source_ref`,
+   * or `"unknown"` for those with none recorded (memory-cloud v0.225.0+,
+   * memory-cloud#3346); any other value is refused (HTTP 422). Sent as the
+   * `source_ref` query parameter only when set. An older server ignores it
+   * and returns an unfiltered page: rows without a `source_ref` key say so.
+   */
+  sourceRef?: string;
 }
 
 export interface RegisterAgentOptions {
@@ -1290,6 +1347,69 @@ export interface RecallSeriesOptions {
   end?: string | Date;
 }
 
+/**
+ * Filters on the memory an observation was stored with, for
+ * {@link ListMeasurementMetricsOptions} and {@link ListMeasurementsOptions}.
+ * With any of them set, an observation recorded on its own
+ * ({@link KaguraClient.recordMeasurement}) never matches, not even
+ * `sourceRef: "unknown"`.
+ */
+export interface MeasurementMemoryFilters {
+  /**
+   * The memory's current tags, by exact spelling (memory-cloud#3345): it
+   * carries any of them, or every one with `tagsMatch: "all"`. The server
+   * refuses an empty list and more than 50 tags (`validation_error`).
+   */
+  tags?: readonly string[];
+  /** `"any"` (server default) or `"all"`; needs `tags`. */
+  tagsMatch?: "any" | "all";
+  /**
+   * The memory's `source_ref` (`ReferenceMemory.source_ref`), or
+   * `"unknown"` for memories with no recorded source (memory-cloud#3346);
+   * the server refuses any other value (`validation_error`).
+   */
+  sourceRef?: string;
+}
+
+export interface ListMeasurementMetricsOptions extends MeasurementMemoryFilters {
+  contextId: string;
+  /** `next_cursor` of the previous page; send the same filters with it. */
+  cursor?: string;
+  /** Rows per page (server default 50, clamped to 1-100). */
+  limit?: number;
+}
+
+export interface ListMeasurementsOptions extends MeasurementMemoryFilters {
+  contextId: string;
+  /** One series only, by its exact name (1-64 characters). Omit for all. */
+  metric?: string;
+  /**
+   * `"all"`, `"unitless"` (recorded without a unit) or `"exact"` (needs
+   * {@link unit}). Omit for the server's default: `"exact"` when `unit` is
+   * given, else `"all"`.
+   */
+  unitMode?: MeasurementUnitMode;
+  /**
+   * The exact unit as recorded (1-32 characters), case-sensitive and never
+   * converted. The server refuses it beside a `unitMode` other than
+   * `"exact"`.
+   */
+  unit?: string;
+  /**
+   * Observed at or after: an ISO 8601 string sent as given (naive = UTC) or
+   * a `Date`. Nothing else is read: no Unix time, no `"7d"`
+   * (`validation_error`). Unlike {@link RecallSeriesOptions}, no bound has a
+   * default and the window has no maximum.
+   */
+  start?: string | Date;
+  /** Observed before (exclusive), in the same forms; later than `start`. */
+  end?: string | Date;
+  /** `next_cursor` of the previous page; send the same filters with it. */
+  cursor?: string;
+  /** Rows per page (server default 50, clamped to 1-100). */
+  limit?: number;
+}
+
 // ---------------------------------------------------------------------------
 // Session tools (memory-cloud v0.93.0+, SDK issue #86): options
 // ---------------------------------------------------------------------------
@@ -1390,7 +1510,10 @@ export interface ListMatchingOptions {
    * `observed_after` / `observed_before` (v0.127.0+), `event_after`
    * (inclusive) / `event_before` (exclusive; v0.152.0+: a memory matches when
    * its event range overlaps the window, one without an event date never
-   * does), `source_uri_prefix`, `trust_tier: "trusted"`, and `details.<key>` — a scalar matched with
+   * does), `source_uri_prefix`, `source_ref` (one memory's `source_ref`, or
+   * `"unknown"` for memories with none recorded, never a list; v0.225.0+,
+   * and not a filter of `recall`, which refuses it), `trust_tier:
+   * "trusted"`, and `details.<key>` — a scalar matched with
    * its stored JSON type (`2` is not `2.0` or `"2"`; v0.96.0+). The server
    * refuses an unknown filter (`validation_error`). Sent when set, `{}`
    * included.
@@ -1454,6 +1577,9 @@ export interface ListMatchingOptions {
  * 0.93.0 – 0.95.x ignore the item's key and write the item with the
  * batch's setting, so an item's `dedupe: "check"` checks nothing there. On
  * those servers set them on {@link RememberBatchOptions} instead.
+ *
+ * `observations` and `idempotency_key` are {@link KaguraClient.remember}'s
+ * only: an item that carries either fails with `invalid_argument`.
  */
 export interface RememberBatchItem {
   summary: string;
@@ -1609,6 +1735,15 @@ function validateMetric(metric: unknown): void {
   const length = [...metric].length;
   if (length > METRIC_MAX_LEN) {
     throw new Error(`metric must be at most ${METRIC_MAX_LEN} characters, got ${length}`);
+  }
+}
+
+/** Refuse a unit the server would refuse, in the Python SDK's words. */
+function validateUnit(unit: unknown): void {
+  if (typeof unit !== "string" || unit === "" || [...unit].length > UNIT_MAX_LEN) {
+    throw new Error(
+      `unit must be a non-empty string of at most ${UNIT_MAX_LEN} characters, got ${pyRepr(unit)}`,
+    );
   }
 }
 
@@ -2139,20 +2274,55 @@ function checkReferenceReply(result: ToolResult): void {
   r.check();
 }
 
+/**
+ * `remember`'s `observations` by their wire names, each metric, value, unit
+ * and time checked as `recordMeasurement` checks its own. Everything else
+ * (the count, the key they need) is the server's to refuse; so is a key
+ * this SDK does not know, which is sent rather than dropped: `measured_at`
+ * lost in silence would store the observation as of now.
+ */
+function observationsArg(observations: unknown, names: ArgNames): Record<string, unknown>[] {
+  if (!Array.isArray(observations)) {
+    throw new Error(`observations must be a list of dicts, got ${pyTypeName(observations)}`);
+  }
+  return observations.map((item: unknown, index) => {
+    if (!isRecord(item)) {
+      throw new Error(`observations[${index}] must be a dict, got ${pyTypeName(item)}`);
+    }
+    const { metric, value, unit, measuredAt, ...rest } = item;
+    try {
+      validateMetric(metric);
+      const wire: Record<string, unknown> = { ...rest, metric, value: measurementValue(value) };
+      if (isSet(unit)) {
+        validateUnit(unit);
+        wire.unit = unit;
+      }
+      if (isSet(measuredAt)) {
+        wire.measured_at = isoArg(measuredAt as string | Date, argName(names, "measuredAt"));
+      }
+      return wire;
+    } catch (e) {
+      throw new Error(`observations[${index}]: ${excMessage(e)}`);
+    }
+  });
+}
+
 /** The `remember` arguments {@link checkRememberOptions} prepares. */
 interface RememberPrepared {
   details: Record<string, unknown> | null | undefined;
   observed: string | undefined;
+  observations: Record<string, unknown>[] | undefined;
 }
 
 /**
  * Every local check of `remember`, in the Python SDK's order, before any
  * request: the tag caps, `toolTrigger` beside a `details.tool_trigger`, the
- * `observedAt` form and its agreement with `details`, and `dedupe`.
+ * `observedAt` form and its agreement with `details`, `dedupe`, and each
+ * of the `observations`.
  *
  * @param names How the messages name the arguments; see {@link ArgNames}.
- * @returns The details to send (with the trigger merged in) and the
- *   `observed_at` text.
+ * @returns The details to send (with the trigger merged in), the
+ *   `observed_at` text and the observations by their wire names.
  * @throws Error naming the refused argument.
  * @internal Exported for its tests; the CLI marks its options with
  *   {@link pythonOptionNames} instead, so the client checks them once,
@@ -2168,7 +2338,8 @@ export function checkRememberOptions(options: RememberOptions, names: ArgNames =
   if (isSet(dedupe) && dedupe !== "suggest" && dedupe !== "check" && dedupe !== "off") {
     throw new Error(`dedupe must be 'suggest', 'check' or 'off', got ${pyRepr(dedupe)}`);
   }
-  return { details, observed };
+  const observations = isSet(options.observations) ? observationsArg(options.observations, names) : undefined;
+  return { details, observed, observations };
 }
 
 /** The `updateMemory` arguments {@link checkUpdateMemoryOptions} prepares. */
@@ -2453,6 +2624,89 @@ function readMeasurementSeries(data: unknown): MeasurementSeries {
   }
   r.check();
   return series!;
+}
+
+/**
+ * Read a page of `list_measurement_metrics` / `list_measurements`: the
+ * rows under `key`, then the paging fields. The rows and `has_more` are
+ * required, so a reply without them throws instead of reading as a
+ * complete list.
+ *
+ * @throws KaguraResponseError labelled `tool`, naming `model`.
+ */
+function readMeasurementPage<K extends string, T>(
+  data: unknown,
+  tool: string,
+  model: string,
+  key: K,
+  readRow: (r: ResponseReader, value: unknown, at: Loc) => T | null,
+): { status: string; count: number; has_more: boolean; next_cursor: string | null } & Record<K, T[]> {
+  const r = new ResponseReader(tool, model);
+  const obj = r.object(data);
+  let page: Record<string, unknown> | undefined;
+  if (obj !== null) {
+    page = {
+      status: r.field(obj, "status", laxStr, { default: "success" }),
+      [key]: r.list(obj, key, (value, at) => readRow(r, value, at)),
+      count: r.field(obj, "count", laxInt),
+      has_more: r.field(obj, "has_more", laxBool),
+      next_cursor: r.field(obj, "next_cursor", nullable(laxStr), { default: null }),
+    };
+  }
+  r.check();
+  // Every row is an object once check() has passed.
+  return page as ReturnType<typeof readMeasurementPage<K, T>>;
+}
+
+function readMeasurementMetric(r: ResponseReader, value: unknown, at: Loc): MeasurementMetric | null {
+  const item = r.object(value, at, "MeasurementMetric");
+  if (item === null) return null;
+  return {
+    metric: r.field(item, "metric", laxStr, { at }),
+    unit: r.field(item, "unit", nullable(laxStr), { at, default: null }),
+    count: r.field(item, "count", laxInt, { at }),
+    latest_value: r.field(item, "latest_value", laxFloat, { at }),
+    latest_measured_at: r.field(item, "latest_measured_at", datetimeText, { at }),
+  };
+}
+
+function readMeasurementObservation(r: ResponseReader, value: unknown, at: Loc): MeasurementObservation | null {
+  const item = r.object(value, at, "MeasurementObservation");
+  if (item === null) return null;
+  return {
+    id: r.field(item, "id", laxStr, { at }),
+    metric: r.field(item, "metric", laxStr, { at }),
+    value: r.field(item, "value", laxFloat, { at }),
+    unit: r.field(item, "unit", nullable(laxStr), { at, default: null }),
+    measured_at: r.field(item, "measured_at", datetimeText, { at }),
+    memory_id: r.field(item, "memory_id", nullable(laxStr), { at, default: null }),
+  };
+}
+
+/**
+ * The arguments both measurement lists take, each only when set. The
+ * server is the authority on their values.
+ */
+function measurementListArgs(
+  options: ListMeasurementMetricsOptions | ListMeasurementsOptions,
+): Record<string, unknown> {
+  const args: Record<string, unknown> = {};
+  if (isSet(options.tags)) {
+    args.tags = strList("tags", options.tags);
+  }
+  if (isSet(options.tagsMatch)) {
+    args.tags_match = options.tagsMatch;
+  }
+  if (isSet(options.sourceRef)) {
+    args.source_ref = options.sourceRef;
+  }
+  if (isSet(options.cursor)) {
+    args.cursor = options.cursor;
+  }
+  if (isSet(options.limit)) {
+    args.limit = options.limit;
+  }
+  return args;
 }
 
 /**
@@ -3398,12 +3652,25 @@ export class KaguraClient {
    * declare ({@link KaguraError}, code `invalid_argument`); one before
    * v0.82.0 ignores it.
    *
+   * With `observations` and `idempotencyKey` (memory-cloud v0.225.0+,
+   * memory-cloud#3345) the memory and its numbers are one write, all or
+   * nothing, and the reply names them in `measurement_ids`. When a call
+   * ends without an answer (a timeout, a dropped connection), repeat it
+   * with the same key: the reply is the first call's ids with `replayed:
+   * true`, or the write that had not happened. A repeat writes and charges
+   * nothing; it does not redo the links and the `supersedes` edge the first
+   * call may have left out.
+   *
    * @throws Error before any request if `tags` holds more than 50 tags or
    *   a tag longer than 100 characters (the caps memory-cloud v0.82.0+
    *   enforces); if `toolTrigger` is given beside a `details.tool_trigger`;
    *   if `observedAt` is not a form the server accepts or disagrees with
-   *   `details.observed_at` (the server's `validation_error`); or if
-   *   `dedupe` is not `"suggest"` / `"check"` / `"off"`.
+   *   `details.observed_at` (the server's `validation_error`); if
+   *   `dedupe` is not `"suggest"` / `"check"` / `"off"`; or if an
+   *   observation has a metric, value, unit or time
+   *   {@link recordMeasurement} would refuse (`observations[1]: …`).
+   * @throws KaguraError with `code` `"idempotency_key_reused"` when the key
+   *   already stored a different request (nothing written).
    * @throws KaguraError with `code` `"dedupe_unavailable"` when `dedupe:
    *   "check"` could not embed the summary (nothing written).
    * @throws KaguraStoreTurnsOffError for a `conversation` write to a
@@ -3415,7 +3682,7 @@ export class KaguraClient {
    *   turn and go on.
    */
   async remember(options: RememberOptions): Promise<RememberResult> {
-    const { details, observed } = checkRememberOptions(options, argNamesOf(options));
+    const { details, observed, observations } = checkRememberOptions(options, argNamesOf(options));
     const args: Record<string, unknown> = {
       context_id: options.contextId,
       summary: options.summary,
@@ -3466,6 +3733,12 @@ export class KaguraClient {
     }
     if (options.verbose) {
       args.verbose = true;
+    }
+    if (observations !== undefined) {
+      args.observations = observations;
+    }
+    if (isSet(options.idempotencyKey)) {
+      args.idempotency_key = options.idempotencyKey;
     }
     // The reply as sent, as Python returns its dict: `RememberResult` types
     // every key optional, since `{}` (an empty tool result) comes back too.
@@ -3773,14 +4046,7 @@ export class KaguraClient {
     validateMetric(options.metric);
     const value = measurementValue(options.value);
     const { unit } = options;
-    if (
-      isSet(unit) &&
-      (typeof unit !== "string" || unit === "" || [...unit].length > UNIT_MAX_LEN)
-    ) {
-      throw new Error(
-        `unit must be a non-empty string of at most ${UNIT_MAX_LEN} characters, got ${pyRepr(unit)}`,
-      );
-    }
+    if (isSet(unit)) validateUnit(unit);
 
     const args: Record<string, unknown> = {
       context_id: options.contextId,
@@ -3843,6 +4109,99 @@ export class KaguraClient {
       args.end = isoArg(options.end, "end");
     }
     return readMeasurementSeries(await this.callToolChecked("recall_series", args));
+  }
+
+  /**
+   * List what a context has recorded: one row per exact `(metric, unit)`
+   * pair, with its count and latest value (memory-cloud v0.225.0+,
+   * memory-cloud#3344).
+   *
+   * The way to find the metric names {@link recallSeries} and
+   * {@link listMeasurements} take. Both count and latest value are of the
+   * observations the caller can read, and with `tags` or `sourceRef` of
+   * those whose memory matches. It takes no metric, unit or time filter.
+   *
+   * Call again with `cursor: result.next_cursor` and the same filters while
+   * `result.has_more`. A cursor belongs to one context, one of the two lists
+   * and one set of filters; the server refuses it with any other
+   * (`validation_error`).
+   *
+   * An older server answers `unknown_tool`, as for {@link recordMeasurement}.
+   * This and {@link listMeasurements} call the MCP tools, as the rest of the
+   * measurement lane does; the REST twins (`GET
+   * /api/v1/contexts/{context_id}/measurements/metrics` and
+   * `…/measurements`) answer the same rows and cursors and are not wrapped.
+   *
+   * @throws Error before any request when `tags` is not a list of strings.
+   * @throws KaguraNotFoundError if the context is not found.
+   * @throws KaguraError for a refused filter or cursor (`validation_error`).
+   * @throws KaguraResponseError if the result is not a
+   *   `MeasurementMetricList` (`operation` `"list_measurement_metrics"`).
+   */
+  async listMeasurementMetrics(options: ListMeasurementMetricsOptions): Promise<MeasurementMetricList> {
+    const args = { context_id: options.contextId, ...measurementListArgs(options) };
+    const result = await this.callToolChecked("list_measurement_metrics", args);
+    return readMeasurementPage(
+      result,
+      "list_measurement_metrics",
+      "MeasurementMetricList",
+      "metrics",
+      readMeasurementMetric,
+    );
+  }
+
+  /**
+   * List the single observations of a context, newest first (memory-cloud
+   * v0.225.0+, memory-cloud#3344); {@link recallSeries} aggregates them
+   * instead.
+   *
+   * Without filters the pages cover every retained observation the caller
+   * can read: no default window, no 365-day limit. An observation stored
+   * with a memory (`memory_id`) is listed only while that memory is
+   * readable. Units are compared as recorded, never converted.
+   *
+   * Pages as {@link listMeasurementMetrics} does. Observations recorded
+   * meanwhile never shift a page; newer ones are on a new first page.
+   *
+   * @throws Error before any request when `metric` is empty or over 64
+   *   characters, `unit` is empty or over 32, `start` / `end` is an invalid
+   *   `Date`, or `tags` is not a list of strings.
+   * @throws KaguraNotFoundError if the context is not found.
+   * @throws KaguraError for a refused filter or cursor (`validation_error`:
+   *   a `unitMode` that does not fit `unit`, a `start` or `end` that is not
+   *   ISO 8601, a `start` not before `end`), and `unknown_tool` from an older
+   *   server.
+   * @throws KaguraResponseError if the result is not a `MeasurementList`
+   *   (`operation` `"list_measurements"`).
+   */
+  async listMeasurements(options: ListMeasurementsOptions): Promise<MeasurementList> {
+    const args: Record<string, unknown> = { context_id: options.contextId };
+    if (isSet(options.metric)) {
+      validateMetric(options.metric);
+      args.metric = options.metric;
+    }
+    if (isSet(options.unitMode)) {
+      args.unit_mode = options.unitMode;
+    }
+    if (isSet(options.unit)) {
+      validateUnit(options.unit);
+      args.unit = options.unit;
+    }
+    if (isSet(options.start)) {
+      args.start = isoArg(options.start, "start");
+    }
+    if (isSet(options.end)) {
+      args.end = isoArg(options.end, "end");
+    }
+    Object.assign(args, measurementListArgs(options));
+    const result = await this.callToolChecked("list_measurements", args);
+    return readMeasurementPage(
+      result,
+      "list_measurements",
+      "MeasurementList",
+      "measurements",
+      readMeasurementObservation,
+    );
   }
 
   /**
@@ -5265,8 +5624,15 @@ export class KaguraClient {
   }
 
   /**
-   * Merge memories from one context into another. Both contexts must use
+   * Copy every memory of one context into another. Both contexts must use
    * the same embedding model and belong to the same workspace.
+   *
+   * The reply comes back as sent; `merged` counts the memories. From
+   * memory-cloud v0.225.0 (memory-cloud#3345) the measurements are copied
+   * too, those stored with a memory under its copy, and
+   * `merged_observations` counts them (absent from an older server, which
+   * copies none). `remember`'s idempotency keys are not copied, and a second
+   * merge copies everything again.
    *
    * @throws Error if sourceId and targetId are the same.
    */
@@ -5790,6 +6156,9 @@ export class KaguraClient {
     }
     if (isSet(options.includeTurns)) {
       params.include_turns = options.includeTurns;
+    }
+    if (isSet(options.sourceRef)) {
+      params.source_ref = options.sourceRef;
     }
     return this.restGet<MemoryListResponse>("/api/v1/memory/list", params);
   }
@@ -6443,8 +6812,8 @@ export class KaguraClient {
    * events stay unhandled. Loop only while `status` is `"in_progress"`;
    * `"blocked"` means only such memories are left and calling again first
    * restores none of them: free space first (see `blocked.remedies`:
-   * `cleanup`, then `upgrade` where billing offers one or `admin` where it
-   * does not), then make the same call. A dry run forecasts the block, and an
+   * `cleanup`, then `admin` on a deployment without billing; before v0.221.0
+   * `upgrade` with one), then make the same call. A dry run forecasts the block, and an
    * `in_progress` reply carries it while other work remains.
    *
    * `dry_run` is always sent, `true` unless `dryRun: false`, so the

@@ -194,7 +194,7 @@ export interface CapacityLock {
   storage_limit_bytes?: number | null;
   /** File bytes to remove to unlock. */
   over_bytes?: number | null;
-  /** The web page to clean up or re-subscribe. */
+  /** The web page to clean up or re-subscribe. Absent on MCP from memory-cloud v0.221.0 (#3328). */
   cleanup_url?: string | null;
   /**
    * The server's next step: how much to remove and what still works (MCP
@@ -883,6 +883,8 @@ export interface MemoryListItem {
    * when the memory has none; absent on older servers.
    */
   observed_at?: string | null;
+  /** The client registration that created the memory: {@link ReferenceMemory.source_ref}. */
+  source_ref?: string;
 }
 
 /**
@@ -970,6 +972,81 @@ export interface MeasurementSeries {
    * for those.
    */
   count: number;
+}
+
+/**
+ * Which units `listMeasurements` returns (request side only): `"all"`,
+ * `"unitless"` (recorded without a unit) or `"exact"` (the `unit` given).
+ */
+export type MeasurementUnitMode = "all" | "unitless" | "exact";
+
+/**
+ * One series of a context, from `listMeasurementMetrics` (memory-cloud
+ * v0.225.0+, memory-cloud#3344): an exact `(metric, unit)` pair. Units are
+ * never merged or converted, so `kg`, `KG` and no unit are three rows.
+ */
+export interface MeasurementMetric {
+  metric: string;
+  /** `null` for the observations recorded without a unit. */
+  unit: string | null;
+  /** The pair's observations the caller can read and the filters match. */
+  count: number;
+  /** The value observed last (of equal times, the highest id). */
+  latest_value: number;
+  /** When it was observed, ISO 8601 as the server sent it. */
+  latest_measured_at: string;
+}
+
+/**
+ * One page of the series a context holds, by metric then unit in byte
+ * order, unitless first. Keys come in this order; fields not named here
+ * are dropped.
+ */
+export interface MeasurementMetricList {
+  /** `"success"`, also when the server leaves it out. */
+  status: string;
+  metrics: MeasurementMetric[];
+  /** Rows on this page, not a total. */
+  count: number;
+  has_more: boolean;
+  /** Opaque; the `cursor` of the next page, `null` on the last. */
+  next_cursor: string | null;
+}
+
+/**
+ * One stored observation, from `listMeasurements` (memory-cloud v0.225.0+,
+ * memory-cloud#3344). Its `details` are not returned.
+ */
+export interface MeasurementObservation {
+  /** The `measurement_id` the write returned. */
+  id: string;
+  metric: string;
+  value: number;
+  /** `null` when the observation has no unit. */
+  unit: string | null;
+  /** ISO 8601 as the server sent it. */
+  measured_at: string;
+  /**
+   * The memory the observation was stored with (`remember`'s
+   * `observations`, memory-cloud#3345); `null` for one from
+   * `recordMeasurement`.
+   */
+  memory_id: string | null;
+}
+
+/**
+ * One page of observations, newest first (of equal times, the highest id
+ * first). Keys come in this order; fields not named here are dropped.
+ */
+export interface MeasurementList {
+  /** `"success"`, also when the server leaves it out. */
+  status: string;
+  measurements: MeasurementObservation[];
+  /** Rows on this page, not a total. */
+  count: number;
+  has_more: boolean;
+  /** Opaque; the `cursor` of the next page, `null` on the last. */
+  next_cursor: string | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -2265,8 +2342,10 @@ export interface RememberResult {
    * `observed_at_no_offset` (v0.208.0+, #3218: a time without an offset
    * was read as UTC), `supersedes_shorter` (v0.208.0+: the replacement is
    * under half the length of a long memory; was everything that still
-   * holds restated?) and `event_unresolved` (v0.209.0+, #3229: a
-   * `details.event_phrase` that did not resolve, and what to send). From
+   * holds restated?), `event_unresolved` (v0.209.0+, #3229: a
+   * `details.event_phrase` that did not resolve, and what to send) and
+   * `content_long` (v0.218.0+, #3306: `content` is longer than the 2,000
+   * characters keyword search indexes; it is stored whole). From
    * v0.208.0 (#3213) `details.event_phrase` resolves Japanese phrases too
    * (`きのう`, `先週の土曜日`, `来週末`), counted from `observed_at` sent as
    * a date alone; for another phrase send `event_start` / `event_end`.
@@ -2277,6 +2356,19 @@ export interface RememberResult {
    * similarity, supersedable?}`; nothing was written.
    */
   candidate?: Record<string, unknown>;
+  /**
+   * The ids of the `observations` stored with the memory, in the order
+   * given (memory-cloud v0.225.0+, memory-cloud#3345); only on a write that
+   * carried some. On a repeat they are the ids the first call created, some
+   * of which measurement retention may have deleted since.
+   */
+  measurement_ids?: string[];
+  /**
+   * `true` when this `idempotencyKey` had already stored the same request:
+   * the ids are the first call's, and nothing was written or charged now
+   * (memory-cloud v0.225.0+, memory-cloud#3345). Absent on a first write.
+   */
+  replayed?: boolean;
   /**
    * Plan dimensions at 80 % or more of their limit (memory-cloud v0.142.0+,
    * #2615); absent below 80 % (never `[]` or `null`), and shown at most
@@ -2378,6 +2470,22 @@ export interface ReferenceMemory {
    * is about that version.
    */
   origin?: string;
+  /**
+   * The verified client registration that created the memory (memory-cloud
+   * v0.225.0+, memory-cloud#3346): an opaque reference (`msrc_` and 22
+   * letters or digits), the same for every memory one registration (an OAuth
+   * client, an API key, or the agent a key is bound to) created in this
+   * workspace, or `"unknown"` when the server recorded none: a memory older
+   * than the feature, or one written in the web app, with a resource token
+   * or by a server job. Set at creation and kept through edits by anyone,
+   * a restore, a context merge and a key rotation. It names no user and no
+   * app (two installs of one app are two references) and grants nothing: it
+   * is a value for the `source_ref` filters of `listMatching`,
+   * `listMemories`, `listMeasurementMetrics` and `listMeasurements`. Absent
+   * from an older server, and not on `recall` rows or `updateMemory`'s
+   * reply. Not `source_type` / `source_uri`, which the writer declares.
+   */
+  source_ref?: string;
   /** `updateMemory`'s `expectedVersion` (v0.113.0+, #2043). */
   version?: number;
   supersede_candidate?: SupersedeCandidate | null;
@@ -3289,8 +3397,9 @@ export type ListOrderBy = "updated_at" | "created_at" | "importance" | "observed
  * value a newer server adds still reads. `percentage` is rounded down to
  * one decimal (94.97 % reads 94.9). `remedies` names what helps:
  * `"cleanup"` (forget memories or delete contexts; the total cap only),
- * `"wait"` (the daily reset), then `"upgrade"` (a higher tier raises this
- * cap) or `"admin"` (a deployment without billing). `help` names those
+ * `"wait"` (the daily reset), then `"admin"` (a deployment without billing)
+ * or, before memory-cloud v0.221.0 (#3328), `"upgrade"` (a higher tier
+ * raises this cap). `help` names those
  * remedies and what fails at 100 %, in at most 300 characters with no URL.
  *
  * On `memories_per_day`, `limit` includes the daily limit resets used today
@@ -3630,8 +3739,9 @@ export interface ChangesSinceResponse extends ContextEcho {
  * One row of {@link ListMatchingResponse}: `memory_id`, `summary`, `type`,
  * `importance`, `scope`, `tags`, `delivery_mode`, `source_type`,
  * `created_at`, `updated_at`, `version` (v0.113.0+), `observed_at` when set
- * (v0.127.0+) and `details` with `includeDetails`. Not checked beyond
- * being an object, as the Python SDK keeps these rows as dicts.
+ * (v0.127.0+), `source_ref` (v0.225.0+) and `details` with
+ * `includeDetails`. Not checked beyond being an object, as the Python SDK
+ * keeps these rows as dicts.
  */
 export interface ListedMemory {
   memory_id: string;
@@ -3646,6 +3756,8 @@ export interface ListedMemory {
   updated_at?: string | null;
   version?: number;
   observed_at?: string;
+  /** The client registration that created the memory: {@link ReferenceMemory.source_ref}. */
+  source_ref?: string;
   details?: Record<string, unknown> | null;
   [key: string]: unknown;
 }
@@ -4071,7 +4183,8 @@ export interface SessionRollbackSummary {
  * Forgotten memories a rollback would bring back, but the plan's memory
  * limit has no room for, stay deleted: `count` of them, with the
  * workspace's `current` memory count and its `limit` and the `remedies`
- * (`cleanup`, `upgrade`, `admin`, as on a memory-cap refusal). `cause` is
+ * (`cleanup`, `admin` and, before v0.221.0, `upgrade`, as on a memory-cap
+ * refusal). `cause` is
  * `memory_limit`. Neither a skip nor a failure: their events stay
  * unhandled, so the rollback is not complete, and a call after space was
  * freed restores them. On a dry run it is a forecast from the counts

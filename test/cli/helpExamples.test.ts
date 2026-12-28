@@ -174,6 +174,20 @@ const PYTHON_EXAMPLES: ReadonlyArray<readonly [string, readonly string[]]> = [
     "    kagura-memory list --filters '{\"type\": [\"tech-debt\"], \"tags\": [\"status:open\"]}'",
     "    kagura-memory list --filters '{\"details.status\": \"open\"}' --order-by created_at",
     "    kagura-memory list --order-by observed_at --direction asc --details",
+    // Newer than the Python CLI 0.44.0 (memory-cloud v0.225.0).
+    "    kagura-memory list --source-ref unknown",
+  ]],
+  // Newer than the Python CLI 0.44.0 (memory-cloud v0.225.0).
+  ["measure list", [
+    "  Examples:",
+    "    kagura-memory measure list <context-id> --metric weight --unit kg",
+    "    kagura-memory measure list <context-id> --unit-mode unitless --start 2026-01-01T00:00:00Z",
+    "    kagura-memory measure list <context-id> --source-ref unknown --limit 100",
+  ]],
+  ["measure metrics", [
+    "  Examples:",
+    "    kagura-memory measure metrics <context-id>",
+    "    kagura-memory measure metrics <context-id> --tags training,2026 --tags-match all",
   ]],
   ["measure record", [
     "  Examples:",
@@ -216,6 +230,9 @@ const PYTHON_EXAMPLES: ReadonlyArray<readonly [string, readonly string[]]> = [
     // From the Python CLI 0.44.0 (python-sdk #302).
     "    kagura-memory remember -s \"Release 2.0 shipped\" --content \"...\" --observed-at 2026-11-01",
     "    kagura-memory remember -s \"Deploy key rotated\" --content \"...\" --dedupe check",
+    // Newer than it (memory-cloud v0.225.0).
+    "    kagura-memory remember -s \"Morning run\" --content \"...\" --idempotency-key run-0901 \\",
+    "      --observations '[{\"metric\": \"distance\", \"value\": 5.2, \"unit\": \"km\"}]'",
   ]],
   ["resource events", [
     "  Examples:",

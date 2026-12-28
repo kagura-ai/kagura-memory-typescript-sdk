@@ -37,6 +37,7 @@ import {
   optionalChoice,
   optionalRanged,
   parseJsonObject,
+  parseSourceRef,
   parseTags,
   refuseNonFinite,
 } from "../parse.js";
@@ -258,6 +259,14 @@ const DIRECTION: FlagSpec = { name: "direction", type: "value", metavar: "[asc|d
 const LIST_LIMIT: FlagSpec = {
   range: { min: 1, max: 100, rangeLabel: `${1}<=x<=${100}`, integer: true }, name: "limit", type: "value", metavar: "INTEGER", help: "Memories per page (default 50)" };
 
+const SOURCE_REF: FlagSpec = {
+  name: "source-ref",
+  type: "value",
+  help:
+    "Only memories one client created: a memory's source_ref, or 'unknown' for those with none recorded; " +
+    "same as source_ref in --filters (server v0.225.0+)",
+};
+
 const list: Command = {
   summary: "List every memory of a context that matches exact filters (server v0.93.0+).",
   description:
@@ -267,6 +276,7 @@ const list: Command = {
       "list --filters '{\"type\": [\"tech-debt\"], \"tags\": [\"status:open\"]}'",
       "list --filters '{\"details.status\": \"open\"}' --order-by created_at",
       "list --order-by observed_at --direction asc --details",
+      "list --source-ref unknown",
     ),
   spec: {
     flags: [
@@ -276,6 +286,7 @@ const list: Command = {
         type: "value",
         help: "Exact-match filters as a JSON object, e.g. '{\"type\": \"task\", \"details.status\": \"open\"}'",
       },
+      SOURCE_REF,
       ORDER_BY,
       DIRECTION,
       CURSOR,
@@ -290,7 +301,12 @@ const list: Command = {
     const limit = optionalRanged(args, LIST_LIMIT);
     const maxChars = optionalRanged(args, MAX_CHARS);
     rejectExtraArgs(args);
-    const filters = parseJsonObject(args.values.filters, "--filters", "'{\"type\": \"task\"}'");
+    const parsed = parseJsonObject(args.values.filters, "--filters", "'{\"type\": \"task\"}'");
+    const sourceRef = parseSourceRef(args);
+    if (sourceRef !== undefined && parsed !== undefined && Object.hasOwn(parsed, "source_ref")) {
+      throw new CliUsageError("--source-ref and source_ref in --filters are the same filter; give one of them.");
+    }
+    const filters = sourceRef !== undefined ? { ...parsed, source_ref: sourceRef } : parsed;
     const { cursor } = args.values;
     const includeDetails = args.flags.has("details");
     return runClientCommand(

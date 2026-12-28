@@ -1,5 +1,49 @@
 # SDK ↔ memory-cloud Compatibility
 
+## 0.31.0
+
+**Min memory-cloud:** 0.75.0 — checked against memory-cloud up to **0.225.0** (parity target: the Python SDK and CLI 0.44.0, checked up to 0.142.0; the new surface follows memory-cloud's own contract at 0.225.0).
+
+### What memory-cloud 0.215.0 – 0.225.0 changed for this SDK
+
+The server source at `v0.225.0` (the MCP tool definitions and handlers, the
+measurement service and routes, the memory list route, the creation-source
+and headroom services) and its CHANGELOG from 0.215.0 were compared with
+this SDK. Two MCP tools are new, `list_measurement_metrics` and
+`list_measurements`; `remember` takes two new arguments. Two values are no
+longer sent on MCP (0.221.0): `upgrade` in `remedies`, and `cleanup_url`;
+both were optional here. The changes this SDK acts on are covered by contract
+tests with mocked transports (`test/serverV0225.test.ts`); no call was made
+through this SDK to a live server for this release.
+
+Per-surface floor: **0.225.0** `listMeasurementMetrics`, `listMeasurements`,
+`RememberOptions.observations` / `idempotencyKey`,
+`RememberResult.measurement_ids` / `replayed`, `source_ref` on
+`ReferenceMemory`, `ListedMemory` and `MemoryListItem`,
+`ListMemoriesOptions.sourceRef`, `filters.source_ref` of `listMatching`,
+`merged_observations` in `mergeContexts`' reply, and on the command line
+`measure metrics`, `measure list`, `list --source-ref`,
+`remember --observations` / `--idempotency-key`.
+
+| Server | Change | This SDK |
+|---|---|---|
+| 0.215.0 – 0.217.1 | a plugin package, an admin API for OAuth client registration, admin user activity ([memory-cloud#3293](https://github.com/kagura-ai/memory-cloud/issues/3293), [memory-cloud#3298](https://github.com/kagura-ai/memory-cloud/issues/3298), [memory-cloud#3301](https://github.com/kagura-ai/memory-cloud/issues/3301)) | not wrapped |
+| 0.218.0 | lint `content_long` on `remember`, `remember_batch` and `update_memory`: `content` is longer than the 2,000 characters keyword search indexes ([memory-cloud#3306](https://github.com/kagura-ai/memory-cloud/issues/3306)) | codes are plain strings, so it passes; documented on `RememberResult.lint` |
+| 0.218.0 | keyword tokens of text without kana or kanji ([memory-cloud#3307](https://github.com/kagura-ai/memory-cloud/issues/3307)); `referral_help_url` on `/api/v1/system/info` and the referral routes ([memory-cloud#3310](https://github.com/kagura-ai/memory-cloud/issues/3310)) | no change; the URL is on the returned `ServerInfo` object, untyped; the routes are not wrapped |
+| 0.219.0 – 0.220.0 | consent to notices in AI tools is per wording ([memory-cloud#3322](https://github.com/kagura-ai/memory-cloud/issues/3322)), web UI changes ([memory-cloud#3324](https://github.com/kagura-ai/memory-cloud/issues/3324), [memory-cloud#3326](https://github.com/kagura-ai/memory-cloud/issues/3326)) | no change: `bootstrap`'s `notices` reads as before |
+| 0.221.0 | no MCP reply suggests a purchase: `remedies` (`plan_headroom`, a memory-limit refusal, a rollback's `blocked`) no longer holds `upgrade`, `required_plan` stays; `capacity_locked` and `get_usage`'s `capacity_lock` come without `cleanup_url`, which REST still sends ([memory-cloud#3328](https://github.com/kagura-ai/memory-cloud/issues/3328)) | `remedies` are plain strings; `KaguraCapacityLockedError.cleanupUrl` is `null` on MCP and `CapacityLock.cleanup_url` is absent, so use `help`; documented on each |
+| 0.222.0 | another alias of `?profile=google` ([memory-cloud#3335](https://github.com/kagura-ai/memory-cloud/issues/3335)) | a profile name is passed on as given; the help texts no longer say the server knows only four |
+| 0.223.0 – 0.224.0 | API-key page fixes ([memory-cloud#3338](https://github.com/kagura-ai/memory-cloud/issues/3338)), the retrieval evaluation ([memory-cloud#3341](https://github.com/kagura-ai/memory-cloud/issues/3341)) | not wrapped; no change |
+| 0.225.0 | MCP tools `list_measurement_metrics` and `list_measurements` (77 tools under `?profile=full`; `core` stays 22) ([memory-cloud#3344](https://github.com/kagura-ai/memory-cloud/issues/3344)) | `listMeasurementMetrics`, `listMeasurements`, `kagura-memory measure metrics` / `measure list`. A server without the tools answers `unknown_tool` (`KaguraError`). Neither tool is in `core`, but `tools/call` does not read the view |
+| 0.225.0 | REST twins `GET /api/v1/contexts/{context_id}/measurements/metrics` and `…/measurements` ([memory-cloud#3344](https://github.com/kagura-ai/memory-cloud/issues/3344)) | not wrapped: the whole measurement lane goes through MCP here, and the rows, order and cursors are the same. On MCP a `limit` outside 1-100 is clamped where REST answers 422 |
+| 0.225.0 | `start` and `end` of both surfaces, and `measured_at`, are ISO 8601 only, naive read as UTC ([memory-cloud#3344](https://github.com/kagura-ai/memory-cloud/issues/3344)) | a string is sent as given, a `Date` as its instant; anything else is the server's `validation_error` |
+| 0.225.0 | `record_measurement` and `recall_series` answer `validation_error` for a metric or unit with characters that cannot be stored ([memory-cloud#3344](https://github.com/kagura-ai/memory-cloud/issues/3344)) | `KaguraError` with that `code` |
+| 0.225.0 | `remember` takes `observations` (1-50) and `idempotency_key`, each only with the other; the reply adds `measurement_ids`, and `replayed: true` on a repeat; observations without `measured_at` keep the order sent; error `idempotency_key_reused` (REST 409 `RES-002`) ([memory-cloud#3345](https://github.com/kagura-ai/memory-cloud/issues/3345)) | `RememberOptions.observations` / `idempotencyKey`, `RememberResult.measurement_ids` / `replayed`; the error is a `KaguraError` with that `code`. An older server refuses the arguments (`invalid_argument`, from 0.82.0) or, before 0.82.0, stores the memory without the observations |
+| 0.225.0 | a `remember_batch` item with `observations` or `idempotency_key` fails with `invalid_argument` ([memory-cloud#3345](https://github.com/kagura-ai/memory-cloud/issues/3345)) | documented on `RememberBatchItem`; the item's row says so |
+| 0.225.0 | `tags` / `tags_match` on both measurement lists, `memory_id` on an observation row; an observation of a memory the caller cannot read now is left out, of `recall_series` too ([memory-cloud#3345](https://github.com/kagura-ai/memory-cloud/issues/3345)) | `tags` / `tagsMatch`, `MeasurementObservation.memory_id` (`null` when there is none); `recallSeries` is unchanged |
+| 0.225.0 | `merge_contexts` copies the measurements too and counts them in `merged_observations`; idempotency keys are not copied ([memory-cloud#3345](https://github.com/kagura-ai/memory-cloud/issues/3345)) | `mergeContexts` returns the reply as sent (untyped), so the key is there; documented |
+| 0.225.0 | `source_ref` on `reference`'s memory, on `list` rows, on `GET /api/v1/memory/list` rows and on the REST `PATCH` reply: `msrc_` and 22 characters, or `unknown`; a `source_ref` filter on `list`, on that route and on both measurement lists; `recall` refuses it (`validation_error`) ([memory-cloud#3346](https://github.com/kagura-ai/memory-cloud/issues/3346)) | `source_ref` on `ReferenceMemory`, `ListedMemory`, `MemoryListItem`; `sourceRef` on `listMemories` and the two lists, `filters.source_ref` on `listMatching`, `kagura-memory list --source-ref`. `updateMemory` calls the MCP tool, whose reply has no `source_ref`; the `PATCH` route is not wrapped. An older server refuses the filter on `list` (`validation_error`) but **ignores** it on `listMemories`, which then returns an unfiltered page |
+
 ## 0.30.0
 
 **Min memory-cloud:** 0.75.0 — checked against memory-cloud up to **0.214.0** (parity target: the Python SDK and CLI 0.44.0, checked up to 0.142.0; the new surface follows memory-cloud's own contract at 0.214.0).

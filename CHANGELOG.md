@@ -6,6 +6,51 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.31.0] - 2026-12-28
+
+Follows memory-cloud v0.215.0 – v0.225.0 (checked against v0.225.0).
+Additive: nothing is removed or changes type.
+
+### Added
+
+- `listMeasurementMetrics` and `listMeasurements` (memory-cloud v0.225.0+,
+  memory-cloud#3344): the exact `(metric, unit)` pairs a context has
+  recorded, with count and latest value, and its single observations, newest
+  first, by exact metric, unit (`unitMode` `all` / `unitless` / `exact`) and
+  time. Both page with the server's opaque `cursor`. New types
+  `MeasurementMetricList`, `MeasurementMetric`, `MeasurementList`,
+  `MeasurementObservation`, `MeasurementUnitMode` and the options types. On
+  the command line: `measure metrics` and `measure list`.
+- `remember({ observations, idempotencyKey })` (v0.225.0+,
+  memory-cloud#3345): a memory and up to 50 numbers in one write, safe to
+  repeat with the same key. The reply carries `measurement_ids`, and
+  `replayed: true` on a repeat; `MeasurementObservation.memory_id` names the
+  memory. A key that already stored a different request throws `KaguraError`
+  with `code` `"idempotency_key_reused"`. `kagura-memory remember
+  --observations JSON --idempotency-key KEY`; a blank value for either is a
+  usage error (exit 2).
+- `tags` / `tagsMatch` on the two measurement lists (v0.225.0+,
+  memory-cloud#3345), about the memory an observation was stored with;
+  `--tags` / `--tags-match` on the two commands, where a `--tags` that names
+  no tag (`""`, `","`) is a usage error (exit 2).
+- `source_ref` on `ReferenceMemory`, `ListedMemory` and `MemoryListItem`
+  (v0.225.0+, memory-cloud#3346): an opaque reference to the client
+  registration that created the memory, or `"unknown"`. `sourceRef` filters
+  `listMemories` and the two measurement lists, `filters.source_ref` filters
+  `listMatching`; `--source-ref` on `list`, `measure metrics` and `measure
+  list`, where a blank value is a usage error (exit 2). `recall` refuses the filter.
+
+### Changed
+
+- Docs: `mergeContexts` copies measurements too and its reply counts them in
+  `merged_observations` (v0.225.0+, memory-cloud#3345); from v0.221.0
+  (memory-cloud#3328) `remedies` no longer holds `upgrade`, and
+  `cleanup_url` is sent on REST only, so `cleanupUrl` is `null` on MCP: use
+  `help`; the lint code `content_long` (v0.218.0+).
+- `setup --help`: `--tool-profile` gives the tool counts of v0.225.0 (22 in
+  `core`, 77 in all) and no longer says the server knows only four names; it
+  names the `write` profile (v0.195.0+).
+
 ## [0.30.0] - 2026-12-22
 
 Follows memory-cloud v0.212.0 – v0.214.0 (checked against v0.214.0).
@@ -4331,7 +4376,8 @@ Initial release — a TypeScript port of the
 - Dual ESM + CJS builds with bundled `.d.ts`; zero runtime dependencies;
   Node.js >= 18.
 
-[Unreleased]: https://github.com/kagura-ai/kagura-memory-typescript-sdk/compare/v0.30.0...HEAD
+[Unreleased]: https://github.com/kagura-ai/kagura-memory-typescript-sdk/compare/v0.31.0...HEAD
+[0.31.0]: https://github.com/kagura-ai/kagura-memory-typescript-sdk/compare/v0.30.0...v0.31.0
 [0.30.0]: https://github.com/kagura-ai/kagura-memory-typescript-sdk/compare/v0.29.1...v0.30.0
 [0.29.1]: https://github.com/kagura-ai/kagura-memory-typescript-sdk/compare/v0.29.0...v0.29.1
 [0.29.0]: https://github.com/kagura-ai/kagura-memory-typescript-sdk/compare/v0.28.1...v0.29.0
