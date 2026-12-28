@@ -80,19 +80,23 @@ export function blankToUndefined(value: string | undefined): string | undefined 
 }
 
 /**
- * Read `--source-ref`, or undefined when it was not passed.
+ * Read an option as given, or undefined when it was not passed.
  *
+ * @param hint What to give instead, for the error.
  * @throws CliUsageError (exit 2) if it is blank: an unset shell variable
- *   must not drop the filter and list every source.
+ *   must not silently drop the option.
  */
-export function parseSourceRef(args: ParsedArgs): string | undefined {
-  const raw = args.values["source-ref"];
+export function parseNonBlank(args: ParsedArgs, name: string, hint: string): string | undefined {
+  const raw = args.values[name];
   if (raw !== undefined && blankToUndefined(raw) === undefined) {
-    throw new CliUsageError(
-      "Invalid value for '--source-ref': must not be blank; give a memory's source_ref, or 'unknown'.",
-    );
+    throw new CliUsageError(`Invalid value for '--${name}': must not be blank; ${hint}.`);
   }
   return raw;
+}
+
+/** Read `--source-ref`; a blank one must not list every source. */
+export function parseSourceRef(args: ParsedArgs): string | undefined {
+  return parseNonBlank(args, "source-ref", "give a memory's source_ref, or 'unknown'");
 }
 
 /**
@@ -110,6 +114,20 @@ export function parseTags(raw: string | undefined): string[] | undefined {
     .map((t) => t.trim())
     .filter((t) => t.length > 0);
   return parsed.length > 0 ? parsed : undefined;
+}
+
+/**
+ * {@link parseTags} for a `--tags` that filters.
+ *
+ * @throws CliUsageError (exit 2) if it was passed and names no tag (`""`,
+ *   `" "`, `","`): that must not drop the filter and list everything.
+ */
+export function parseTagsFilter(args: ParsedArgs): string[] | undefined {
+  const tags = parseTags(args.values.tags);
+  if (args.values.tags !== undefined && tags === undefined) {
+    throw new CliUsageError("Invalid value for '--tags': must not be blank; give at least one tag.");
+  }
+  return tags;
 }
 
 /**
@@ -393,7 +411,7 @@ export function parseJsonObject(
  * of objects (`remember --observations`); their keys are the client's to
  * check.
  *
- * @throws CliUsageError (exit 2) if the text is not JSON, no array, or an
+ * @throws CliUsageError (exit 2) if the text is blank, not JSON, no array, or an
  *   array with an entry that is not an object.
  */
 export function parseJsonObjectArray(
@@ -401,8 +419,11 @@ export function parseJsonObjectArray(
   flag: string,
   example: string,
 ): Record<string, unknown>[] | undefined {
+  if (raw === undefined) return undefined;
   const parsed = parseJsonFlag(raw, flag);
-  if (parsed === undefined) return undefined;
+  if (parsed === undefined) {
+    throw new CliUsageError(`Invalid value for '${flag}': must not be blank; give a JSON array of objects.`);
+  }
   const refuse = (got: string) =>
     new CliUsageError(`${flag} must be a JSON array of objects, got ${got}. Example: ${flag} ${example}`);
   if (!Array.isArray(parsed)) throw refuse(pyTypeName(parsed));

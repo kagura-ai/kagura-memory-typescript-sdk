@@ -173,8 +173,11 @@ server knows only four names. It also names the `write` profile
 Input of the v0.225.0 options, not help, the same in both CLIs: a blank
 `--cursor` of `measure metrics` and `measure list` is the first page; a blank
 `--source-ref` of `list`, `measure metrics` and `measure list` is a usage
-error (exit 2); and so is an entry of `remember --observations` that is not a
-JSON object. Only the wording of the two errors differs.
+error (exit 2), and so is a `--tags` of the two `measure` commands that names
+no tag (`""`, `" "`, `","`; on other commands it is still unset), a blank
+`remember --observations` or `--idempotency-key`, and an entry of
+`--observations` that is not a JSON object. Only the wording of the errors
+differs.
 
 In particular, setup describes the Node integration actually installed:
 Python's hooks, slash commands and Python-process entry forms are not promised.

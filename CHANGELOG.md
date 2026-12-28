@@ -27,10 +27,12 @@ Additive: nothing is removed or changes type.
   `replayed: true` on a repeat; `MeasurementObservation.memory_id` names the
   memory. A key that already stored a different request throws `KaguraError`
   with `code` `"idempotency_key_reused"`. `kagura-memory remember
-  --observations JSON --idempotency-key KEY`.
+  --observations JSON --idempotency-key KEY`; a blank value for either is a
+  usage error (exit 2).
 - `tags` / `tagsMatch` on the two measurement lists (v0.225.0+,
   memory-cloud#3345), about the memory an observation was stored with;
-  `--tags` / `--tags-match` on the two commands.
+  `--tags` / `--tags-match` on the two commands, where a `--tags` that names
+  no tag (`""`, `","`) is a usage error (exit 2).
 - `source_ref` on `ReferenceMemory`, `ListedMemory` and `MemoryListItem`
   (v0.225.0+, memory-cloud#3346): an opaque reference to the client
   registration that created the memory, or `"unknown"`. `sourceRef` filters

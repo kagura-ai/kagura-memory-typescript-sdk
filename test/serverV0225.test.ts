@@ -502,6 +502,23 @@ describe("the command line", () => {
         "Invalid value for '--source-ref': must not be blank; give a memory's source_ref, or 'unknown'.",
       ]),
     ),
+    ...["metrics", "list"].flatMap((command) =>
+      ["", " ", ",", " , "].map((blank): [string[], string] => [
+        ["measure", command, CTX, "--tags", blank],
+        "Invalid value for '--tags': must not be blank; give at least one tag.",
+      ]),
+    ),
+    // Each beside a good value of the other option, so only the blank one is at fault.
+    ...["", " ", "\t\n"].flatMap((blank): [string[], string][] => [
+      [
+        ["remember", "-s", "s", "--content", "c", "--observations", blank, "--idempotency-key", "k"],
+        "Invalid value for '--observations': must not be blank; give a JSON array of objects.",
+      ],
+      [
+        ["remember", "-s", "s", "--content", "c", "--observations", '[{"metric": "m", "value": 1}]', "--idempotency-key", blank],
+        "Invalid value for '--idempotency-key': must not be blank; give your own key for this write.",
+      ],
+    ]),
     [["remember", "-s", "s", "--content", "c", "--observations", "[1"], "Invalid JSON for --observations: "],
   ])("%j is a usage error", async (argv, message) => {
     const server = new FakeServer();
@@ -542,14 +559,14 @@ describe("the command line", () => {
     expect(JSON.parse(out)).toEqual(reply);
   });
 
-  it("remember refuses a NaN before any request, and sends nothing for blank options", async () => {
+  it("remember refuses a NaN before any request, and sends neither option when left out", async () => {
     const { server } = wired("remember", { status: "success" });
     const base = ["remember", "-s", "Run", "--content", "c"];
     const bad = await cli(server, [...base, "--observations", '[{"metric": "m", "value": NaN}]']);
     expect([bad.code, toolCalls(server).length]).toEqual([1, 0]);
     expect(bad.err).toContain("observations[0]: value must be finite");
-    const blank = await cli(server, [...base, "--observations", " ", "--idempotency-key", ""]);
-    expect(blank.code).toBe(0);
+    const plain = await cli(server, base);
+    expect(plain.code).toBe(0);
     expect(server.toolCallArgs()).not.toHaveProperty("observations");
     expect(server.toolCallArgs()).not.toHaveProperty("idempotency_key");
   });

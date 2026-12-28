@@ -17,7 +17,7 @@ import {
   parseChoice,
   parseFloatOption,
   parseSourceRef,
-  parseTags,
+  parseTagsFilter,
 } from "../parse.js";
 import type { FlagSpec, ParsedArgs } from "../parseArgs.js";
 import { runClientCommand } from "../runClientCommand.js";
@@ -196,7 +196,7 @@ const LIST_FLAGS: readonly FlagSpec[] = [TAGS, TAGS_MATCH, SOURCE_REF, CURSOR, L
 function listOptions(args: ParsedArgs) {
   const tagsMatch = optionalChoice(args, TAGS_MATCH, TAGS_MATCHES);
   const limit = optionalRanged(args, LIMIT);
-  const tags = parseTags(args.values.tags);
+  const tags = parseTagsFilter(args);
   // A blank cursor is the first page, as in the Python CLI.
   const cursor = blankToUndefined(args.values.cursor);
   const sourceRef = parseSourceRef(args);

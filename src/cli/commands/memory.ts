@@ -50,6 +50,7 @@ import {
   optionalRanged,
   parseIntOption,
   parseJsonObjectArray,
+  parseNonBlank,
   parseJsonObject,
   parseRanged,
   parseTags,
@@ -256,7 +257,7 @@ const remember: Command = {
     const observations = parseJsonObjectArray(args.values.observations, "--observations", OBSERVATIONS_EXAMPLE) as
       | RememberOptions["observations"]
       | undefined;
-    const idempotencyKey = blankToUndefined(args.values["idempotency-key"]);
+    const idempotencyKey = parseNonBlank(args, "idempotency-key", "give your own key for this write");
 
     return runClientCommand(deps, args.values["context-id"], async (client, contextId) => {
       const options: RememberOptions = {
