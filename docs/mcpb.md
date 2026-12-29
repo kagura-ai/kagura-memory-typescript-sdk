@@ -74,7 +74,10 @@ know. A profile is
 a view, not an authorization boundary: `tools/call` reaches unlisted tools too,
 except that under `google` / `microsoft` (`core` without `describe_tools` and
 `guide`) those two are refused at `tools/call` (`unknown_tool`), and
-`--add-tools` cannot bring them back. A
+`--add-tools` cannot bring them back, and except that a `--server` URL with
+`strict=1` (memory-cloud v0.229.0+) refuses every tool it does not list
+(`permission_denied`, `error_code` `MCP-STRICT-001`); the proxy passes the
+parameter on as written. A
 `?tools=` allowlist already in `--server` wins over `--tool-profile` and
 `--add-tools`, with a warning on stderr. `--context` makes that context the
 default for tools called without `context_id`; an explicit one wins. Older

@@ -66,7 +66,8 @@ The query options replace any value already in the endpoint's query; a
 ?tools= allowlist there wins over --tool-profile and --add-tools. A profile
 is a view, not an authorization boundary: tools/call reaches unlisted tools,
 except that google and microsoft refuse describe_tools and guide
-(unknown_tool), which --add-tools cannot bring back.
+(unknown_tool), which --add-tools cannot bring back, and that a URL with
+strict=1 (server v0.229.0+) refuses every unlisted tool (permission_denied).
 `;
 
 /** Names the session when `--session-id` is not given (Python's `SESSION_ENV`). */

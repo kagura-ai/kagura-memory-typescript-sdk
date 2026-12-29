@@ -489,7 +489,8 @@ export interface RememberOptions {
    * first call's ids with `replayed: true` and writes nothing; with another
    * request (another observation order included) it throws
    * {@link KaguraError} with `code` `"idempotency_key_reused"` and writes
-   * nothing. The key is yours in this context and holds while the memory
+   * nothing. The first write answers `replayed: false` (v0.226.0+; no such
+   * key before). The key is yours in this context and holds while the memory
    * exists, in the trash included; a context merge does not copy it. The
    * server refuses it without `observations`.
    */
@@ -1121,6 +1122,43 @@ export interface ListMemoriesOptions {
    * and returns an unfiltered page: rows without a `source_ref` key say so.
    */
   sourceRef?: string;
+  /**
+   * Only memories created at or after this time (inclusive): ISO 8601, a
+   * date (midnight UTC) or a datetime (naive is UTC), or a `Date`, sent as
+   * its instant. Sent as the `created_after` query parameter only when set.
+   *
+   * This and the five bounds below need memory-cloud v0.231.0+
+   * (memory-cloud#3376). An older server ignores them and returns an
+   * **unfiltered** page: rows without a `tags` key say so. A string goes as
+   * given; one the server does not read, a blank one included, is HTTP 422
+   * (`KaguraConnectionError`, `code` `"VAL-001"`, `details.field` the
+   * parameter). `total` and `has_more` count the filtered set.
+   */
+  createdAfter?: string | Date;
+  /** Only memories created before this time (exclusive); see {@link createdAfter}. */
+  createdBefore?: string | Date;
+  /**
+   * Only memories whose `observed_at` is at or after this bound
+   * (inclusive); a date is the start of that UTC day. A memory without
+   * `observed_at` never matches. Forms, floor and older servers as
+   * {@link createdAfter}.
+   */
+  observedAfter?: string | Date;
+  /** Only memories whose `observed_at` is before this bound (exclusive); see {@link observedAfter}. */
+  observedBefore?: string | Date;
+  /**
+   * Only memories whose event ends on or after this day (inclusive). With
+   * {@link eventBefore}: the memories whose `event_start` to `event_end`
+   * overlaps the window. A datetime is read as its UTC day, and a memory
+   * without event dates never matches. Forms, floor and older servers as
+   * {@link createdAfter}.
+   */
+  eventAfter?: string | Date;
+  /**
+   * Only memories whose event starts before this day (exclusive; a datetime
+   * past midnight UTC includes its own day); see {@link eventAfter}.
+   */
+  eventBefore?: string | Date;
 }
 
 export interface RegisterAgentOptions {
@@ -3657,7 +3695,8 @@ export class KaguraClient {
    * nothing, and the reply names them in `measurement_ids`. When a call
    * ends without an answer (a timeout, a dropped connection), repeat it
    * with the same key: the reply is the first call's ids with `replayed:
-   * true`, or the write that had not happened. A repeat writes and charges
+   * true`, or the write that had not happened, with `replayed: false` (no
+   * key on v0.225.0, memory-cloud#3351). A repeat writes and charges
    * nothing; it does not redo the links and the `supersedes` edge the first
    * call may have left out.
    *
@@ -3789,6 +3828,10 @@ export class KaguraClient {
    * hand carries `origin` ({@link RecallResult.origin}): `connector`,
    * `turns`, `agent`, `member`, `unknown` or `sleep`. A row without it is
    * the caller's own, or the server is older.
+   *
+   * From memory-cloud v0.230.0 (#3372) a row, a `user_facts` one included,
+   * carries `measurement_count` ({@link RecallResult.measurement_count})
+   * when numbers are stored with the memory.
    *
    * @throws Error if `query` is empty/whitespace; if neither `contextId`
    *   nor `contextIds` is provided; if `contextIds` has fewer than 2 or
@@ -4847,8 +4890,9 @@ export class KaguraClient {
    *
    * The tool is in the `full` profile only, so a bare `/mcp` URL (`core`)
    * does not list it in `tools/list`; like every tool it is callable from
-   * any URL, which is what this method does. With a workspace-scoped API
-   * key only the key's workspace is listed. It answers while the
+   * any URL, which is what this method does, except one with `strict=1`
+   * that does not list it (v0.229.0+, `permission_denied`). With a
+   * workspace-scoped API key only the key's workspace is listed. It answers while the
    * connection's workspace is suspended (the slot gate and the daily MCP
    * call limit do not apply to it), so it is how an account finds a usable
    * workspace then. It needs no owner key, but a connector key may not call
@@ -5037,6 +5081,14 @@ export class KaguraClient {
    * `describe_tools` and `guide`, and {@link describeTools} / {@link guide}
    * answer `unknown_tool` there.
    *
+   * With `?strict=1` on the URL (v0.229.0+, memory-cloud#3363) this list is
+   * also what the connection may call: every other tool is refused
+   * ({@link KaguraPermissionError}, `details.error_code`
+   * `"MCP-STRICT-001"`), so a method of this client whose tool is not listed
+   * fails there. A `strict` value other than `1` or `0` fails this call
+   * (JSON-RPC `-32602`) and refuses every tool. An older server ignores the
+   * parameter.
+   *
    * The result is read as the Python SDK's `ToolListResponse` reads it:
    * `tools` a list of objects, each passed through unread, and a result
    * without `tools` lists none.
@@ -5089,7 +5141,8 @@ export class KaguraClient {
    * Get full memory details. Memory data is in `result.memory`, whose
    * `version` (v0.113.0+) is the `expectedVersion` to pass to
    * {@link updateMemory} and whose `observed_at` (v0.127.0+) says when the
-   * fact held.
+   * fact held. `measurement_count` (v0.230.0+, memory-cloud#3372) says how
+   * many numbers are stored with it, when there are any.
    *
    * Since memory-cloud v0.78.0 (#1685) the reply is bounded (20,000
    * characters by default, `maxChars` up to 100,000): `content` that does
@@ -5552,7 +5605,13 @@ export class KaguraClient {
    * then. Turning them on is not possible here: from v0.195.0 (#3104) only
    * a person in the web UI does it.
    *
+   * On a context a connected feed manages, a server from v0.229.0
+   * (memory-cloud#3367) refuses every field, `storeTurns: false` included,
+   * before anything changes; an older one wrote the change.
+   *
    * @throws Error before any request when `storeTurns` is `true`.
+   * @throws KaguraError with `code` `"conflict"` and
+   *   `details.management_mode` on a feed-managed context (v0.229.0+).
    * @throws KaguraError with `code` `"conflict"` and `details.reason` for
    *   making public / giving a resource id to a context that stores turns
    *   or still holds stored turns (`store_turns_on`, `stored_turns_remain`).
@@ -6097,7 +6156,7 @@ export class KaguraClient {
   }
 
   /**
-   * List memories with optional substring, facet, time-window and
+   * List memories with optional substring, facet, date, time-window and
    * bounding-box filters. Without `contextId` this returns the caller's
    * own memories across all contexts. `q` matches summaries only — use
    * recall() for semantic search.
@@ -6107,10 +6166,28 @@ export class KaguraClient {
    * `location`; `lonMin > lonMax` is the box across the antimeridian. An
    * older server ignores it and returns an unfiltered page.
    *
+   * The date bounds (memory-cloud v0.231.0+, memory-cloud#3376) are
+   * inclusive below and exclusive above, as in {@link listMatching}:
+   * `createdAfter: "2026-03-01", createdBefore: "2026-04-01"` is all of
+   * March (UTC). An older server ignores them too. From that release a row
+   * also carries `tags`, `context_id`, `delivery_mode`, `event_start` /
+   * `event_end` and, when numbers are stored with the memory,
+   * `measurement_count`. `content` and `details` are not on a row: read
+   * them with {@link reference}.
+   *
+   * Rows come newest first by `created_at`, or soonest first by
+   * `trigger_from`. From v0.231.0 the `id` orders rows of equal time, so
+   * `offset` pages neither repeat nor skip one (an older server fixes no
+   * order among them); a memory written or removed between two requests can
+   * still shift a page.
+   *
    * @throws Error before any request if a bbox bound is not a number or
    *   is out of range (±90 for a latitude, ±180 for a longitude), which
    *   the server would only answer with a 422 — the Python SDK's
-   *   messages, with the option's name.
+   *   messages, with the option's name; or if a date bound is an invalid
+   *   `Date`.
+   * @throws KaguraConnectionError with `code` `"VAL-001"` for a date bound
+   *   the server does not read (HTTP 422, `details.field`).
    */
   async listMemories(options: ListMemoriesOptions = {}): Promise<MemoryListResponse> {
     const params: Record<string, unknown> = {
@@ -6159,6 +6236,18 @@ export class KaguraClient {
     }
     if (isSet(options.sourceRef)) {
       params.source_ref = options.sourceRef;
+    }
+    for (const [label, key, bound] of [
+      ["createdAfter", "created_after", options.createdAfter],
+      ["createdBefore", "created_before", options.createdBefore],
+      ["observedAfter", "observed_after", options.observedAfter],
+      ["observedBefore", "observed_before", options.observedBefore],
+      ["eventAfter", "event_after", options.eventAfter],
+      ["eventBefore", "event_before", options.eventBefore],
+    ] as const) {
+      if (isSet(bound)) {
+        params[key] = isoArg(bound, label);
+      }
     }
     return this.restGet<MemoryListResponse>("/api/v1/memory/list", params);
   }
@@ -6565,11 +6654,13 @@ export class KaguraClient {
    *
    * {@link listMemories} is a different call: REST `GET
    * /api/v1/memory/list`, with a summary substring (`q`), a trigger window,
-   * a bounding box and the cross-context "my memories" view. This method is
-   * MCP and takes `recall`'s exact filter vocabulary plus `details.<key>`
+   * a bounding box, the six date bounds (v0.231.0+) and the cross-context
+   * "my memories" view. This method is MCP and takes `recall`'s exact filter vocabulary plus `details.<key>`
    * equality, orders by `updated_at` / `created_at` / `importance` /
    * `observed_at` / `event_start` (v0.152.0+) and pages with a cursor. In a private context both list
-   * only the caller's own memories.
+   * only the caller's own memories. A row of either carries
+   * `measurement_count` when numbers are stored with the memory (here from
+   * v0.230.0, there from v0.231.0).
    *
    * Call again with `cursor: result.next_cursor` while `result.has_more`.
    *
@@ -6702,11 +6793,19 @@ export class KaguraClient {
    * `?profile=google` / `?profile=microsoft` views (memory-cloud v0.158.0+),
    * which refuse this tool at `tools/call`.
    *
+   * With `?strict=1` on the URL (v0.229.0+, memory-cloud#3363) an unlisted
+   * tool cannot be called at all, so none is described: the reply has
+   * `strict: true`, an empty `tools`, a `note` in `url`, and an unlisted name
+   * under `unknown`.
+   *
    * @throws Error if `names` is not a list of strings or holds more than
    *   20 names, before any request.
    * @throws KaguraError with `code` `"unknown_tool"` on a `?profile=google`
    *   / `?profile=microsoft` MCP URL (memory-cloud v0.158.0+, without a
    *   `?tools=` allowlist, which wins over the profile).
+   * @throws KaguraPermissionError with `details.error_code`
+   *   `"MCP-STRICT-001"` when the URL sets `strict=1` and does not list this
+   *   tool (v0.229.0+), on those views too.
    * @throws KaguraResponseError when the reply does not match the model
    *   (`operation` `"describe_tools"`).
    */

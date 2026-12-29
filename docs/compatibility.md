@@ -1,5 +1,46 @@
 # SDK ↔ memory-cloud Compatibility
 
+## 0.32.0
+
+**Min memory-cloud:** 0.75.0 — checked against memory-cloud up to **0.231.0** (parity target: the Python SDK and CLI 0.44.0, checked up to 0.142.0; the new surface follows memory-cloud's own contract at 0.231.0).
+
+### What memory-cloud 0.226.0 – 0.231.0 changed for this SDK
+
+The server source at `v0.231.0` (the MCP tool definitions and handlers, the
+memory list route, the measurement service, the tool profile and call gate
+modules) and its CHANGELOG from 0.226.0 were compared with this SDK. There is
+no release 0.227.0. No MCP tool is new and no tool argument changed: a bare
+URL still lists 22 tools and `?profile=full` 77. No REST operation is new
+either; the memory list takes six more parameters and returns six more
+fields. The changes this SDK acts on are covered by contract tests with
+mocked transports (`test/serverV0231.test.ts`); no call was made through
+this SDK to a live server for this release.
+
+Per-surface floor: **0.231.0** `ListMemoriesOptions.createdAfter` /
+`createdBefore` / `observedAfter` / `observedBefore` / `eventAfter` /
+`eventBefore`, and `event_start`, `event_end`, `tags`, `context_id`,
+`delivery_mode` and `measurement_count` on `MemoryListItem`; **0.230.0**
+`measurement_count` on `RecallResult`, `ReferenceMemory` and `ListedMemory`.
+
+| Server | Change | This SDK |
+|---|---|---|
+| 0.226.0 | MCP `remember` with observations answers `replayed: false` on a first write; 0.225.0 sent the key only as `true` ([memory-cloud#3351](https://github.com/kagura-ai/memory-cloud/issues/3351)) | `RememberResult.replayed` returns it as sent; documented: test `replayed === true`. A write without observations carries neither `measurement_ids` nor `replayed` |
+| 0.226.0, 0.229.0 | the retrieval evaluation is started by hand ([memory-cloud#3349](https://github.com/kagura-ai/memory-cloud/issues/3349)), session renewal ([memory-cloud#3366](https://github.com/kagura-ai/memory-cloud/issues/3366)) and concurrent first sign-ins ([memory-cloud#3354](https://github.com/kagura-ai/memory-cloud/issues/3354)) | no change |
+| 0.228.0 – 0.231.0 | operator settings, off by default: additional public hosts (`HOST_PROFILES`) and the host profile a web session records ([memory-cloud#3355](https://github.com/kagura-ai/memory-cloud/issues/3355), [memory-cloud#3374](https://github.com/kagura-ai/memory-cloud/issues/3374)), OAuth usage and refusal counters with a stored-audience report ([memory-cloud#3356](https://github.com/kagura-ai/memory-cloud/issues/3356), [memory-cloud#3361](https://github.com/kagura-ai/memory-cloud/issues/3361)) | not wrapped (server configuration, logs and an operator CLI). No additional host can be enabled in these releases |
+| 0.228.0 – 0.229.0 | the MCP endpoint accepts a token whose audience names the REST API and MCP together; the server assigns it to the clients an operator lists, on a device-flow token or a refresh sent without `resource` ([memory-cloud#3360](https://github.com/kagura-ai/memory-cloud/issues/3360)) | nothing to configure: this SDK sends no `resource` on the device flow or on a refresh, so such a token is accepted on both surfaces and a refresh keeps it |
+| 0.229.0 | `?strict=1` on the MCP URL: `tools/call` refuses a tool the URL's `tools/list` does not return, before its arguments are read: `permission_denied` with `error_code` `MCP-STRICT-001`. A value other than `1` or `0` fails `tools/list` (`-32602`) and refuses every call, with `url_error` ([memory-cloud#3363](https://github.com/kagura-ai/memory-cloud/issues/3363)) | `KaguraPermissionError`, `requiredRole` `null`, `details.error_code` / `details.url_error`; documented, and named in the `--tool-profile` and proxy help. No option or flag: the MCP URL's other parameters are passed on as written, and which tools installed hooks and commands may still call on such a URL is a design of its own. On a strict `google` / `microsoft` URL `describeTools` and `guide` get this refusal instead of `unknown_tool`. A server before 0.229.0 **ignores** the parameter, so the URL is not strict there |
+| 0.229.0 | `describe_tools` on a strict URL: `strict: true`, an empty `tools`, a `note` in `url`, an unlisted name under `unknown` ([memory-cloud#3363](https://github.com/kagura-ai/memory-cloud/issues/3363)) | passes through `ToolDescriptions` (index signature); documented there and on `describeTools` |
+| 0.229.0 | MCP `update_context` on a feed-managed context is refused for every field, `store_turns=false` included, before anything changes: `conflict` with `management_mode` ([memory-cloud#3367](https://github.com/kagura-ai/memory-cloud/issues/3367)) | plain `KaguraError` with `code` `conflict` and `details.management_mode`, as the other feed-managed refusals (0.164.0); documented on `updateContext`. An older server wrote the change |
+| 0.229.0 | `bootstrap`'s tool description names `list_contexts` ([memory-cloud#3368](https://github.com/kagura-ai/memory-cloud/issues/3368)) | `getToolDefinitions` returns it as sent |
+| 0.229.0 | `GET /api/v1/me/oauth/grants` returns `state` and `sources`, and `scopes` of usable tokens only ([memory-cloud#3364](https://github.com/kagura-ai/memory-cloud/issues/3364), [memory-cloud#3365](https://github.com/kagura-ai/memory-cloud/issues/3365)) | not wrapped: this SDK has no connected-apps methods (web UI account settings). A `sources` entry's `source_ref` is a value for the `sourceRef` filters |
+| 0.229.0 – 0.230.0 | the consent page explains "No default" and names the real settings screen, MCP help texts say "Integrations" ([memory-cloud#3369](https://github.com/kagura-ai/memory-cloud/issues/3369), [memory-cloud#3371](https://github.com/kagura-ai/memory-cloud/issues/3371)) | web pages; a server `help` is shown as sent |
+| 0.230.0 | `measurement_count` on MCP `reference`'s memory, on `recall` rows (`results` and `user_facts`, every `verbosity`) and on `list` rows: the measurements stored with the memory; absent, never `0` or `null`, when there are none or the server could not read the counts. A tool picker preset in the web UI ([memory-cloud#3372](https://github.com/kagura-ai/memory-cloud/issues/3372)) | `RecallResult.measurement_count`, `ReferenceMemory.measurement_count`, `ListedMemory.measurement_count`, all optional; `kagura-memory recall`, `reference` and `list` print it when sent. The rows of `recallNearby`, `recallUpcoming`, `loadPinned`, `explore`, `bootstrap` and `getAgentBootstrap` do not carry it, nor does the REST recall route, which this SDK does not call. The preset is not wrapped |
+| 0.230.0 | resume with retained feeds on the synchronization management routes: a preview body, `offset` up to 20,020 on the diff, an audit row key; off by default ([memory-cloud#3357](https://github.com/kagura-ai/memory-cloud/issues/3357)) | not wrapped, as the other synchronization management routes |
+| 0.231.0 | `created_after` / `created_before`, `observed_after` / `observed_before`, `event_after` / `event_before` on `GET /api/v1/memory/list`, lower bound inclusive and upper exclusive ([memory-cloud#3376](https://github.com/kagura-ai/memory-cloud/issues/3376)) | the six options of `listMemories`; a string is sent as given, a `Date` as its instant. A value the server does not read is HTTP 422 (`KaguraConnectionError`, `VAL-001`, `details.field`). An older server **ignores** them and returns an unfiltered page: a row without a `tags` key says so. No CLI option: `kagura-memory list` calls the MCP tool, whose `--filters` takes the same bounds |
+| 0.231.0 | a row of that list adds `tags`, `context_id`, `delivery_mode`, `event_start`, `event_end` and, when positive, `measurement_count` ([memory-cloud#3376](https://github.com/kagura-ai/memory-cloud/issues/3376)) | on `MemoryListItem`, all optional (absent from an older server); the body is returned unchecked, as before |
+| 0.231.0 | that list orders rows of equal time by `id` ([memory-cloud#3376](https://github.com/kagura-ai/memory-cloud/issues/3376)) | documented on `listMemories`: `offset` pages no longer repeat or skip such a row; a write or a delete between two requests can still shift a page |
+| 0.231.0 | an `Authorization` header that is not valid UTF-8 is `401 invalid_request` on MCP; it was `503` ([memory-cloud#3374](https://github.com/kagura-ai/memory-cloud/issues/3374)) | `KaguraAuthError` instead of `KaguraServiceUnavailableError` |
+
 ## 0.31.0
 
 **Min memory-cloud:** 0.75.0 — checked against memory-cloud up to **0.225.0** (parity target: the Python SDK and CLI 0.44.0, checked up to 0.142.0; the new surface follows memory-cloud's own contract at 0.225.0).

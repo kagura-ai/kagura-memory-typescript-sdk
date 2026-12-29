@@ -885,6 +885,33 @@ export interface MemoryListItem {
   observed_at?: string | null;
   /** The client registration that created the memory: {@link ReferenceMemory.source_ref}. */
   source_ref?: string;
+  /**
+   * The memory's tags; `[]` when it has none. Absent on a server before
+   * v0.231.0 (memory-cloud#3376), as are the five fields below: a row
+   * without this key comes from a server that ignored the date bounds of
+   * `listMemories`.
+   */
+  tags?: string[];
+  /** The context the memory belongs to; `null` for a memory without one (v0.231.0+). */
+  context_id?: string | null;
+  /**
+   * `"always"` (pinned), `"on_recall"` or `"on_trigger"` (v0.231.0+). Typed
+   * `string`, so a newer value passes.
+   */
+  delivery_mode?: string;
+  /** The day the memory's event began, `YYYY-MM-DD`; `null` without event dates (v0.231.0+). */
+  event_start?: string | null;
+  /**
+   * The day the event ended, `YYYY-MM-DD`, equal to `event_start` for a
+   * one-day event; `null` without event dates (v0.231.0+).
+   */
+  event_end?: string | null;
+  /**
+   * How many measurements are stored with the memory (v0.231.0+ on this
+   * route): {@link RecallResult.measurement_count}. Absent when there are
+   * none, never `0` or `null`.
+   */
+  measurement_count?: number;
 }
 
 /**
@@ -1978,7 +2005,8 @@ export interface RecallSelector {
  *   characters; `content_truncated` / `content_next_offset` when cut,
  *   `spans` when the LLM selector cut it to passages, v0.115.0 to
  *   v0.190.x),
- *   `observed_at` (v0.127.0+), `origin` (v0.214.0+), `superseded_by`,
+ *   `observed_at` (v0.127.0+), `origin` (v0.214.0+), `measurement_count`
+ *   (v0.230.0+), `superseded_by`,
  *   `contradicts`, `supersede_candidate` and `folded` (v0.114.0+).
  * - `order: "date"` only (v0.182.0+, #3004): `date` and `date_source`,
  *   right after `memory_id`.
@@ -2062,6 +2090,20 @@ export interface RecallResult {
    * routes do not send it. Not {@link Edge.origin}, which is about edges.
    */
   origin?: string;
+  /**
+   * How many measurements are stored with the memory, through `remember`'s
+   * `observations` (memory-cloud v0.230.0+, memory-cloud#3372), on every
+   * `verbosity` and on {@link RecallResponse.user_facts} rows. A positive
+   * integer: the key is absent, never `0` or `null`, when there are none,
+   * when the server could not read the counts, and on an older server.
+   * Wherever the caller can open the memory's context it equals the
+   * `listMeasurements` rows that name this `memory_id`. Also on
+   * {@link ReferenceMemory}, {@link ListedMemory} and (v0.231.0+)
+   * {@link MemoryListItem}; not on the rows of `recallNearby`,
+   * `recallUpcoming`, `loadPinned`, `explore`, `bootstrap` or
+   * `getAgentBootstrap`.
+   */
+  measurement_count?: number;
   /** The memory's version, `verbosity: "full"` only (v0.113.0+). */
   version?: number;
   /** `verbosity: "full"` only; absent when the memory has none. */
@@ -2366,7 +2408,10 @@ export interface RememberResult {
   /**
    * `true` when this `idempotencyKey` had already stored the same request:
    * the ids are the first call's, and nothing was written or charged now
-   * (memory-cloud v0.225.0+, memory-cloud#3345). Absent on a first write.
+   * (memory-cloud v0.225.0+, memory-cloud#3345). `false` on a first write
+   * from v0.226.0 (memory-cloud#3351); v0.225.0 sent the key only as `true`.
+   * Absent on a write without observations. Test `replayed === true`, not
+   * whether the key is there.
    */
   replayed?: boolean;
   /**
@@ -2486,6 +2531,14 @@ export interface ReferenceMemory {
    * reply. Not `source_type` / `source_uri`, which the writer declares.
    */
   source_ref?: string;
+  /**
+   * How many measurements are stored with the memory (memory-cloud
+   * v0.230.0+, memory-cloud#3372): {@link RecallResult.measurement_count}.
+   * Absent when there are none. It comes back whatever `fields` asks for,
+   * counts in `maxChars`, and with `version` too, where it is still the
+   * memory's count now: measurements belong to the memory, not to a version.
+   */
+  measurement_count?: number;
   /** `updateMemory`'s `expectedVersion` (v0.113.0+, #2043). */
   version?: number;
   supersede_candidate?: SupersedeCandidate | null;
@@ -3739,7 +3792,8 @@ export interface ChangesSinceResponse extends ContextEcho {
  * One row of {@link ListMatchingResponse}: `memory_id`, `summary`, `type`,
  * `importance`, `scope`, `tags`, `delivery_mode`, `source_type`,
  * `created_at`, `updated_at`, `version` (v0.113.0+), `observed_at` when set
- * (v0.127.0+), `source_ref` (v0.225.0+) and `details` with
+ * (v0.127.0+), `source_ref` (v0.225.0+), `measurement_count` when it has
+ * measurements (v0.230.0+) and `details` with
  * `includeDetails`. Not checked beyond being an object, as the Python SDK
  * keeps these rows as dicts.
  */
@@ -3758,6 +3812,11 @@ export interface ListedMemory {
   observed_at?: string;
   /** The client registration that created the memory: {@link ReferenceMemory.source_ref}. */
   source_ref?: string;
+  /**
+   * How many measurements are stored with the memory (v0.230.0+):
+   * {@link RecallResult.measurement_count}. Absent when there are none.
+   */
+  measurement_count?: number;
   details?: Record<string, unknown> | null;
   [key: string]: unknown;
 }
@@ -4019,6 +4078,11 @@ export interface RestoreMemoryResult extends ContextEcho {
  * (`?profile=full`, `?add_tools=a,b`, `?tools=a,b`); `url_error` is the
  * message `tools/list` fails with when the URL's selection is broken. Keys
  * a newer server adds pass through.
+ *
+ * On a URL with `?strict=1` (memory-cloud v0.229.0+, memory-cloud#3363) an
+ * unlisted tool can be neither called nor described: the reply carries
+ * `strict: true` (read through the index signature), `tools` is empty, `url`
+ * holds a `note` instead of the queries, and an unlisted name is `unknown`.
  */
 export interface ToolDescriptions {
   /** @default "success" */

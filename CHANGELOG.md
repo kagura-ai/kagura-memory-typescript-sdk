@@ -6,6 +6,41 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.32.0] - 2026-12-29
+
+Follows memory-cloud v0.226.0 – v0.231.0 (checked against v0.231.0).
+Additive: nothing is removed or changes type.
+
+### Added
+
+- Date bounds on `listMemories` (memory-cloud v0.231.0+, memory-cloud#3376):
+  `createdAfter` / `createdBefore`, `observedAfter` / `observedBefore`,
+  `eventAfter` / `eventBefore`, each ISO 8601 or a `Date`, the lower bound
+  inclusive and the upper exclusive. Sent only when set. An older server
+  ignores them and returns an unfiltered page, whose rows have no `tags` key.
+- `tags`, `context_id`, `delivery_mode`, `event_start`, `event_end` and
+  `measurement_count` on `MemoryListItem` (v0.231.0+, memory-cloud#3376).
+- `measurement_count` on `RecallResult`, `ReferenceMemory` and `ListedMemory`
+  (v0.230.0+, memory-cloud#3372): how many numbers are stored with the
+  memory. Absent, never `0` or `null`, when there are none.
+
+### Changed
+
+- Docs: `?strict=1` on the MCP URL (v0.229.0+, memory-cloud#3363) makes the
+  server refuse every tool the URL does not list. The refusal is a
+  `KaguraPermissionError` with `details.error_code` `"MCP-STRICT-001"`, and
+  `describeTools` then describes listed tools only (`strict: true`). The URL
+  is passed on as written; there is no option or flag for it.
+- Docs: a first `remember` with `observations` answers `replayed: false` from
+  v0.226.0 (memory-cloud#3351), where v0.225.0 sent no key: test
+  `replayed === true`. `updateContext` on a feed-managed context is refused
+  before anything changes from v0.229.0 (memory-cloud#3367): `"conflict"`
+  with `details.management_mode`. `listMemories` orders rows of equal time by
+  `id` from v0.231.0 (memory-cloud#3376).
+- `setup --help` and `kagura-memory-mcp --help` say that a URL with `strict=1`
+  refuses every unlisted tool; `--tool-profile` gives the tool counts of
+  v0.231.0 (unchanged: 22 in `core`, 77 in all).
+
 ## [0.31.0] - 2026-12-28
 
 Follows memory-cloud v0.215.0 – v0.225.0 (checked against v0.225.0).
@@ -4376,7 +4411,8 @@ Initial release — a TypeScript port of the
 - Dual ESM + CJS builds with bundled `.d.ts`; zero runtime dependencies;
   Node.js >= 18.
 
-[Unreleased]: https://github.com/kagura-ai/kagura-memory-typescript-sdk/compare/v0.31.0...HEAD
+[Unreleased]: https://github.com/kagura-ai/kagura-memory-typescript-sdk/compare/v0.32.0...HEAD
+[0.32.0]: https://github.com/kagura-ai/kagura-memory-typescript-sdk/compare/v0.31.0...v0.32.0
 [0.31.0]: https://github.com/kagura-ai/kagura-memory-typescript-sdk/compare/v0.30.0...v0.31.0
 [0.30.0]: https://github.com/kagura-ai/kagura-memory-typescript-sdk/compare/v0.29.1...v0.30.0
 [0.29.1]: https://github.com/kagura-ai/kagura-memory-typescript-sdk/compare/v0.29.0...v0.29.1
