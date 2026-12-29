@@ -556,8 +556,9 @@ function toolView(mcpUrl: string, version: unknown): { tools: string } | { profi
  * not an authorization boundary: `tools/call` reaches an unlisted tool
  * too, so a short list never breaks a `KaguraClient` method (but on the
  * `google` / `microsoft` views, memory-cloud v0.158.0+, `describeTools` and
- * `guide` answer `unknown_tool`); it decides what an MCP client following
- * `tools/list` sees.
+ * `guide` answer `unknown_tool`, and a URL with `strict=1`, v0.229.0+,
+ * refuses every unlisted tool with `permission_denied`); it decides what an
+ * MCP client following `tools/list` sees.
  *
  * Any failure fails the check, never doctor; a 401 for a static key
  * without the `kagura_` prefix gets the bearer-routing hint, the key

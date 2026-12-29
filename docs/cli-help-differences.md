@@ -166,9 +166,11 @@ the two commands as newer, and all five pages, the `measure` group's
 included, are fixed in the exception fixture.
 
 The `--tool-profile` help of the four `setup` pages gives the tool counts of
-memory-cloud v0.225.0 (22 in `core`, 77 in all) and no longer says that the
+memory-cloud v0.231.0 (22 in `core`, 77 in all) and no longer says that the
 server knows only four names. It also names the `write` profile
-(memory-cloud v0.195.0+).
+(memory-cloud v0.195.0+) and says that a URL with `strict=1` (memory-cloud
+v0.229.0, memory-cloud#3363) refuses every unlisted tool. No command or
+option is new in 0.32.0.
 
 Input of the v0.225.0 options, not help, the same in both CLIs: a blank
 `--cursor` of `measure metrics` and `measure list` is the first page; a blank

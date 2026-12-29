@@ -812,6 +812,12 @@ export class KaguraPartialSessionRollbackError extends KaguraError {
  * `updateSearchConfig` it cannot tell a missing context from a role
  * denial.
  *
+ * With `details.error_code` `"MCP-STRICT-001"` (memory-cloud v0.229.0+,
+ * memory-cloud#3363) it is about the connection, not the role: the MCP URL
+ * sets `strict=1` and does not list the tool, or its selection is broken
+ * (`details.url_error`). `requiredRole` is `null` and `help` says what to
+ * change.
+ *
  * `requiredRole` is the server's own wording — a role such as `"editor"`
  * or a phrase such as `"owner or admin"` — so display it rather than
  * compare it.
